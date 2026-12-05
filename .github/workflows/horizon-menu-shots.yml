@@ -1,0 +1,147 @@
+name: Menu screenshots
+# Live smoke of block menus on the locked 128-mod stand. Mods are downloaded at run time;
+# results are encrypted. Nothing third-party is stored in this repository.
+# Slow by nature: keep behaviour checks in the fast public menu CI and use this for the look of
+# the screens and the "opens live" count. Hints for agents: docs/SUBAGENT-HINTS.md (D-M).
+on:
+  push:
+    branches: [ci/horizon-menu-shots]
+permissions:
+  contents: read
+concurrency:
+  group: horizon-menu-shots
+  cancel-in-progress: false
+jobs:
+  shots:
+    if: ${{ github.repository == 'kwent-theking/marrow-fennel-orchard-8d600ba59b28534efccb' }}
+    runs-on: ubuntu-latest
+    environment: stand
+    timeout-minutes: 170
+    env:
+      CARGO_BUILD_JOBS: '2'
+      HORIZON_NO_AUDIO: '1'
+      HORIZON_LAUNCHER_NO_SELF_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kwent-theking/horizon
+          ref: 08c7ddedb3cee00851b2b2a810fb3e5e7cc67181
+          path: horizon
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            21
+      - name: Install the CI display drivers
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y -qq xvfb xauth python3-pil \
+            libasound2-dev libudev-dev mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libglx-mesa0 \
+            libopenal1 libxrandr2 libxi6 libxkbcommon-x11-0 libx11-xcb1 libxcursor1
+      - name: Apply the menu candidate
+        working-directory: horizon
+        run: git apply --check ../horizon-menu-shots.patch && git apply ../horizon-menu-shots.patch
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: horizon
+          key: menu-shots
+          cache-on-failure: true
+      - name: Build the client and fixture tools
+        timeout-minutes: 60
+        working-directory: horizon
+        run: |
+          cargo build --locked --profile fast -p horizon-client --bin horizon-client --bin horizon-ctl
+          cargo build --locked --profile fast -p horizon-prepare -p horizon-port-pack
+      - name: Verify the locked modpack and install NeoForge
+        timeout-minutes: 15
+        env:
+          LOGINBYPASS_JAR_B64: ${{ secrets.LOGINBYPASS_JAR_B64 }}
+          MODSYNC_SENDER_JAR_B64: ${{ secrets.MODSYNC_SENDER_JAR_B64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out-plain" "$RUNNER_TEMP/suite"
+          export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          server="$RUNNER_TEMP/suite/stand128"
+          python3 -B stand128.py provision "$server" >"$RUNNER_TEMP/out-plain/provision.log" 2>&1
+          unset LOGINBYPASS_JAR_B64 MODSYNC_SENDER_JAR_B64
+          (cd "$server" && java -jar installer.jar --installServer) \
+            >"$RUNNER_TEMP/out-plain/install-server.log" 2>&1
+          grep -Fx 'Verified 128/128 JARs by size and SHA-256' "$RUNNER_TEMP/out-plain/provision.log"
+      - name: Prepare original assets for the client
+        timeout-minutes: 40
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_25_X64" PATH="$JAVA_HOME_25_X64/bin:$PATH"
+          python3 -B horizon_menu_shots.py prepare "$GITHUB_WORKSPACE/horizon" \
+            "$RUNNER_TEMP/suite/stand128" "$RUNNER_TEMP/out-plain" >"$RUNNER_TEMP/out-plain/prepare-driver.log" 2>&1
+          df -h "$RUNNER_TEMP"
+      - name: Reserve swap for the stand
+        run: |
+          read -r memory swap < <(awk '/^MemTotal:/ {ram=$2} /^SwapTotal:/ {print ram, $2}' /proc/meminfo)
+          if [ "$memory" -lt 12000000 ] && [ "$swap" -lt 7000000 ]; then
+            sudo fallocate -l 5G "$RUNNER_TEMP/horizon-shots.swap"
+            sudo chmod 600 "$RUNNER_TEMP/horizon-shots.swap"
+            sudo mkswap "$RUNNER_TEMP/horizon-shots.swap"
+            sudo swapon "$RUNNER_TEMP/horizon-shots.swap"
+          fi
+      - name: Open the block menus and capture each screen
+        timeout-minutes: 45
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          WGPU_BACKEND: vulkan
+          LP_NUM_THREADS: '2'
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          xvfb-run -a -s '-screen 0 1280x720x24' python3 -B horizon_menu_shots.py play \
+            "$GITHUB_WORKSPACE/horizon" "$RUNNER_TEMP/suite/stand128" "$RUNNER_TEMP/out-plain" \
+            >"$RUNNER_TEMP/out-plain/shots-driver.log" 2>&1 || status=$?
+          grep -E '^HORIZON_MENU_SHOTS? ' "$RUNNER_TEMP/out-plain/shots-driver.log" || true
+          exit "${status:-0}"
+      - name: Encrypt the screenshots and diagnostics
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+          cat >"$RUNNER_TEMP/shots-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEFzCCAn+gAwIBAgIUWkAYY06KJXkGzbncuY1Khsb1BrgwDQYJKoZIhvcNAQEL
+          BQAwGzEZMBcGA1UEAwwQaG9yaXpvbi1zdGFuZC1jaTAeFw0yNjExMjYyMzQ4MjZa
+          Fw0yNzAxMjUyMzQ4MjZaMBsxGTAXBgNVBAMMEGhvcml6b24tc3RhbmQtY2kwggGi
+          MA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQC22uLyM+PVeHXkQXlQlnnMQKSj
+          5sPAJD6PSOjcx0ETPYwLl+hDUKYQ6vl3PQInKi4usZFs0SKXQq67i4uC2TZ+VP2u
+          NsFUe5B2894HA5EcGVts/XvFNblMniQuWgsf+dohjcdzDU6EiVfk4NONlH1dG73V
+          swmkRXrwNMvq/LaQdQT26bj0hWuBNGEmA8UdhVmZnz4vu9jA/T5+n5gmfpEfby2U
+          2zeGpBXL3XSsAxNJMN7oQZvflLyLJGhx/Lna5aVEoP2rrSg4eMZ4AJkRiBMTqsYo
+          E3DgHIKDGCHgeGojdC2qnTswQtpjvLItOm0u3dYmsrq4hmvmixktKIPzvl4eQGTy
+          MWgrzNY/PrdP0VKiHZ2sH2kraaymf9h5qVjGeDGbES7TH7bU2k4ulhQUQrJIaJup
+          VgA0lsmNDuJKeNzkYnkpYgvYGBurI1SbYCnelrrptowrfPcKq0dpJVh4J2dI82Ge
+          Vb0DK9BxtjJgz7axbh9Tom7dCWLhL3cnOsQEQGMCAwEAAaNTMFEwHQYDVR0OBBYE
+          FLYlLEl/aBSmAf1mUzotY2bKwYMpMB8GA1UdIwQYMBaAFLYlLEl/aBSmAf1mUzot
+          Y2bKwYMpMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAHZYlUI3
+          Z1KFuy+cVl/C+gh8jsJcsmuc+pqh2RAyRMqKAnzQcH5AInMFnP15yegMvp/YOFZz
+          MDDWxARBm/z3PE1CJJwuop5pXfckbxLAAfEtXYDzQnGM8fhEDuxlFxEIqKlo4xwR
+          fFsPqWYT5PsbCx0gL6YVAI6pXQdTwqG+tIXGImY3l1jXJsaT+S2CUrm9liO+1HKd
+          n42SJjUgZJHgOZ5UJno7pGOZdG3FbMEckPE9O6XQgPYu0uiVcNIAxeo5kwyIlreQ
+          tuLY4BbGSZ5kxGCKx28JapjK/C0+ZcTAkgmuRdT/+H7jeuI3//UdhYuMcVMGkcRF
+          Ws/TixwCb3200lwDbesC4kIdydpakZGfHC3rhHdRMaQXMYAXIEPPqf1p0r7lDpv5
+          cISlAgXvbTufb4tjQFYVV1fzKuL2X+ny0H3I0FMrUkstxtiGlxwqJmR2dRGWSexk
+          hoJ9zwBTc3ofi7p8Nzsdz18L+OF9Cq8L0bU780Y6DC6v2mTDjokc1UykOg==
+          -----END CERTIFICATE-----
+          PEM
+          mkdir -p "$RUNNER_TEMP/out-plain" "$RUNNER_TEMP/out"
+          tar -czf "$RUNNER_TEMP/shots-proof.tgz" -C "$RUNNER_TEMP" out-plain
+          openssl cms -encrypt -aes-256-gcm -binary -in "$RUNNER_TEMP/shots-proof.tgz" \
+            -outform DER -out "$RUNNER_TEMP/out/stand.tgz.der" "$RUNNER_TEMP/shots-recipient.pem"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: stand-encrypted
+          path: ${{ runner.temp }}/out/stand.tgz.der
+          retention-days: 3
+          if-no-files-found: error
