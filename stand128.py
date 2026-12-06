@@ -2,8 +2,10 @@
 
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -79,7 +81,7 @@ def download(url, path, expected_hash, expected_size=None):
                     raise ValueError(f"Unexpected source host: {path.name}")
                 verified_write(path, response, expected_hash, expected_size)
             return
-        except OSError:
+        except (OSError, HTTPException):
             if attempt == 2:
                 raise
             time.sleep(2 ** attempt)
@@ -90,7 +92,8 @@ def provision(home):
 
     lock, public_sources = read_inputs()
     mods = home / "mods"
-    mods.mkdir(parents=True)
+    mods.mkdir(parents=True, exist_ok=True)
+    downloads = []
     for item in lock["files"]:
         name = item["file"]
         path = mods / name
@@ -107,11 +110,21 @@ def provision(home):
             url = TWILIGHT[name] if name in TWILIGHT else public_sources[name]["url"]
             if urlsplit(url).scheme != "https" or urlsplit(url).hostname not in DOWNLOAD_HOSTS:
                 raise SystemExit(f"Invalid source for {name}")
-            download(url, path, item["sha256"], item["bytes"])
-    print(f"Verified {len(lock['files'])}/128 JARs by size and SHA-256", flush=True)
+            downloads.append((url, path, item["sha256"], item["bytes"]))
     version = lock["neoforge"]
     installer = home / "installer.jar"
-    download(f"{MAVEN}/{version}/neoforge-{version}-installer.jar", installer, INSTALLER_HASH)
+    downloads.append((f"{MAVEN}/{version}/neoforge-{version}-installer.jar", installer, INSTALLER_HASH, None))
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(download, url, path, expected_hash, expected_size)
+                   for url, path, expected_hash, expected_size in downloads]
+        try:
+            for future in as_completed(futures):
+                future.result()
+        except BaseException:
+            for future in futures:
+                future.cancel()
+            raise
+    print(f"Verified {len(lock['files'])}/128 JARs by size and SHA-256", flush=True)
 
 
 def configure_server(home, port=PORT):
@@ -129,6 +142,37 @@ def server_args(home):
     return '@' + str(home / 'libraries' / 'net' / 'neoforged' / 'neoforge' / lock['neoforge'] / 'unix_args.txt')
 
 
+def stop_server(server, server_log, *, timeout=60, saved_grace=2.0):
+    if server.poll() is not None:
+        return
+    stop_offset = server_log.stat().st_size if server_log.is_file() else 0
+    try:
+        if server.stdin is not None:
+            server.stdin.write(b"stop\n")
+            server.stdin.flush()
+    except OSError:
+        pass
+    deadline = time.monotonic() + timeout
+    saved_deadline = None
+    while server.poll() is None and time.monotonic() < deadline:
+        if saved_deadline is None and server_log.is_file():
+            with server_log.open("rb") as log:
+                log.seek(stop_offset)
+                tail = log.read().decode("utf-8", errors="replace")
+            if "All dimensions are saved" in tail:
+                saved_deadline = min(deadline, time.monotonic() + saved_grace)
+        if saved_deadline is not None and time.monotonic() >= saved_deadline:
+            break
+        time.sleep(0.1)
+    if server.poll() is None:
+        server.terminate()
+        try:
+            server.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait()
+
+
 @contextmanager
 def running_server(home, evidence, *, heap='4G'):
     configure_server(home)
@@ -139,25 +183,26 @@ def running_server(home, evidence, *, heap='4G'):
         try:
             deadline = time.monotonic() + 900
             with server_log.open(encoding="utf-8", errors="replace") as log:
+                pending = ""
                 while time.monotonic() < deadline:
                     if server.poll() is not None:
                         raise SystemExit("NeoForge stopped before startup completed")
-                    if any('Done (' in line and 'For help, type "help"' in line for line in log):
-                        break
-                    time.sleep(2)
+                    chunk = log.read()
+                    if chunk:
+                        lines = (pending + chunk).splitlines(keepends=True)
+                        if lines and not lines[-1].endswith(("\n", "\r")):
+                            pending = lines.pop()
+                        else:
+                            pending = ""
+                        if any('Done (' in line and 'For help, type "help"' in line for line in lines):
+                            break
+                    time.sleep(0.2)
                 else:
                     raise SystemExit("NeoForge startup timeout")
             print("NeoForge started on loopback", flush=True)
             yield server
         finally:
-            if server.poll() is None:
-                try:
-                    server.stdin.write(b"stop\n")
-                    server.stdin.flush()
-                    server.wait(timeout=60)
-                except (BrokenPipeError, subprocess.TimeoutExpired):
-                    server.kill()
-                    server.wait()
+            stop_server(server, server_log)
 
 
 def run(home, probe, evidence):
