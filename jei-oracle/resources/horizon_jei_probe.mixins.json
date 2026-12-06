@@ -1,0 +1,9 @@
+{
+  "required": true,
+  "minVersion": "0.8.5",
+  "package": "qa.horizon.jei.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["RecipeDrawMixin", "GraphicsMixin", "TransferMixin", "UploaderMixin", "BufferSourceMixin",
+    "GuiGameElementMixin", "GuiBlockModelMixin", "AnimationTickMixin"],
+  "injectors": {"defaultRequire": 1}
+}
