@@ -2486,10 +2486,10 @@ index 0000000000..f4ae19b6e8
 +}
 diff --git a/crates/horizon-client/src/game/mod_menus.rs b/crates/horizon-client/src/game/mod_menus.rs
 new file mode 100644
-index 0000000000..8c489f1327
+index 0000000000..2a052596a2
 --- /dev/null
 +++ b/crates/horizon-client/src/game/mod_menus.rs
-@@ -0,0 +1,3337 @@
+@@ -0,0 +1,3374 @@
 +//! Client screens for menus whose control data or slot order differs from vanilla.
 +
 +use super::{Game, Screen};
@@ -3740,14 +3740,27 @@ index 0000000000..8c489f1327
 +            Menu::Ae2Extra(_) | Menu::Standard(_) | Menu::Create(_)
 +                | Menu::ComputerCraft(_) | Menu::MagicTech(_)
 +        ) && self.remote_menu_type().is_some_and(|id| {
-+            screen_background::draw(batch, atlas, origin, menu.size(), id, || {
++            let side = match menu {
++                Menu::MagicTech(state) => state
++                    .side_panel()
++                    .map_or(screen_background::SidePanel::Hidden, screen_background::SidePanel::Rect),
++                _ => screen_background::SidePanel::Remainder,
++            };
++            screen_background::draw(batch, atlas, origin, menu.size(), id, side, || {
 +                self.slots()
 +                    .into_iter()
 +                    .filter_map(|slot| menu.slot_position(slot))
 +            })
 +        });
-+        if background_drawn && let Some((x, y)) = menu.slot_position(9) {
-+            batch.text(atlas, &inventory, ox + x, oy + y - 11.0, 0xff404040, false);
++        let inventory_color = match menu {
++            Menu::MagicTech(state) => state.variant.inventory_label_color(),
++            _ => Some(0xff404040),
++        };
++        if background_drawn
++            && let Some(color) = inventory_color
++            && let Some((x, y)) = menu.slot_position(9)
++        {
++            batch.text(atlas, &inventory, ox + x, oy + y - 11.0, color, false);
 +        }
 +        match menu {
 +            Menu::Storage(state) => {
@@ -4222,7 +4235,13 @@ index 0000000000..8c489f1327
 +            return false;
 +        }
 +        if let Some(Menu::Waystones(state)) = self.mod_menu_mut() {
-+            return state.key(key);
++            let handled = state.key(key);
++            if state.take_close_request() {
++                self.close_container();
++                self.screen = Screen::Playing;
++                self.capture(true);
++            }
++            return handled;
 +        }
 +        let id = self.remote_menu_id();
 +        if key == KeyCode::KeyV
@@ -4494,7 +4513,18 @@ index 0000000000..8c489f1327
 +        }
 +        if let Some(Menu::Waystones(state)) = self.mod_menu_mut() {
 +            let action = state.click(pos, button);
-+            return self.send_storage_action(action);
++            let pending = state.take_pending();
++            let close = state.take_close_request();
++            for (channel, data) in pending {
++                self.send_storage_action(ae2::Click::Send(channel, data));
++            }
++            let handled = self.send_storage_action(action);
++            if close {
++                self.close_container();
++                self.screen = Screen::Playing;
++                self.capture(true);
++            }
++            return handled;
 +        }
 +        let id = self.remote_menu_id();
 +        let (shift, control) = (self.has_shift_down(), self.has_control_down());
@@ -4670,7 +4700,9 @@ index 0000000000..8c489f1327
 +            return state.wheel(pos, delta);
 +        }
 +        if let Some(Menu::StorageMenu(state)) = self.mod_menu_mut() {
-+            return state.wheel(pos, delta);
++            let (handled, action) = state.wheel_action(pos, delta);
++            self.handle_storage_menu_action(action);
++            return handled;
 +        }
 +        let shift = self.has_shift_down();
 +        if let Some(Menu::CbcFuze(state)) = self.mod_menu_mut() {
@@ -4694,6 +4726,11 @@ index 0000000000..8c489f1327
 +    }
 +
 +    pub(super) fn submit_mod_menu(&mut self) {
++        if let Some(Menu::Waystones(state)) = self.mod_menu()
++            && let Some(action) = state.close_action()
++        {
++            self.send_storage_action(action);
++        }
 +        if let Some(Menu::MagicTech(state)) = self.mod_menu_mut() {
 +            let action = state.close_action();
 +            self.handle_magic_tech_action(action);
@@ -24621,10 +24658,10 @@ index 0000000000..2412299408
 +}
 diff --git a/crates/horizon-client/src/game/mod_menus/magic_tech_menus.rs b/crates/horizon-client/src/game/mod_menus/magic_tech_menus.rs
 new file mode 100644
-index 0000000000..636c84bd82
+index 0000000000..ab6dfece9d
 --- /dev/null
 +++ b/crates/horizon-client/src/game/mod_menus/magic_tech_menus.rs
-@@ -0,0 +1,5334 @@
+@@ -0,0 +1,5538 @@
 +//! Magic, RPG, Pipez, Industrial Foregoing, Supplementaries (remaining 5),
 +//! Chipped, and Twilight Forest Uncrafting menus.
 +
@@ -24798,6 +24835,8 @@ index 0000000000..636c84bd82
 +    [58.0, 81.0, 112.0, 13.0],
 +    [58.0, 91.0, 112.0, 13.0],
 +];
++const LABEL_COLOR: u32 = 0xff404040;
++const SIDE_PANEL_PAD: f32 = 2.0;
 +const VISIBLE_TRADES: usize = 7;
 +const TRADE_PREV: [f32; 4] = [8.0, 144.0, 40.0, 14.0];
 +const TRADE_NEXT: [f32; 4] = [52.0, 144.0, 40.0, 14.0];
@@ -25200,6 +25239,39 @@ index 0000000000..636c84bd82
 +            Self::PipezFilter => (360.0, 222.0),
 +            Self::ChippedWorkbench => (360.0, 256.0),
 +            _ => (176.0, 166.0),
++        }
++    }
++
++    /// Java screens whose renderLabels draws nothing: AdventureContainerScreen (augmenting,
++    /// gem cutting, salvage), GemCaseScreen and EnchLibraryScreen all override it with an
++    /// empty body. Every other menu keeps the vanilla 0x404040 labels.
++    fn draws_java_labels(self) -> bool {
++        !matches!(
++            self,
++            Self::ApothAugmenting
++                | Self::ApothGemCutting
++                | Self::ApothSalvage
++                | Self::ApothGemCase
++                | Self::ApothLibrary
++        )
++    }
++
++    pub(super) fn title_color(self) -> Option<u32> {
++        self.draws_java_labels().then_some(LABEL_COLOR)
++    }
++
++    pub(super) fn inventory_label_color(self) -> Option<u32> {
++        self.draws_java_labels().then_some(LABEL_COLOR)
++    }
++
++    /// Horizon-only text drawn beside the Java texture, relative to the menu origin.
++    fn side_text_regions(self) -> &'static [[f32; 4]] {
++        match self {
++            // The reroll result line, drawn at (182, 80) like every details line.
++            Self::ApothAugmenting => &[[182.0, 80.0, 170.0, 12.0]],
++            // "Page n/m" at (182, 18) and up to 16 lines of 27 glyphs from (182, 64).
++            Self::SuppNoticeBoard => &[[182.0, 18.0, 60.0, 10.0], [182.0, 64.0, 164.0, 160.0]],
++            _ => &[],
 +        }
 +    }
 +}
@@ -27647,6 +27719,29 @@ index 0000000000..636c84bd82
 +        nodes
 +    }
 +
++    /// Menu-relative rectangle that holds the Horizon-only controls beyond the Java texture,
++    /// or `None` when the menu has no texture or every control sits on it.
++    pub(super) fn side_panel(&self) -> Option<[f32; 4]> {
++        let texture_width = super::screen_background::texture_width(self.variant.id())?;
++        let buttons = (0..self.buttons().len()).map(|idx| self.button_rect(idx));
++        let has_candidates = self.buttons().iter().any(|(action, _)| *action == "cprev");
++        let candidates = (0..6).filter(|_| has_candidates).map(Self::candidate_rect);
++        let (left, top, right, bottom) = buttons
++            .chain(candidates)
++            .chain(self.variant.side_text_regions().iter().copied())
++            .map(|[x, y, w, h]| (x.max(texture_width), y, x + w, y + h))
++            .filter(|(left, _, right, _)| left < right)
++            .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))?;
++        let left = (left - SIDE_PANEL_PAD).max(texture_width);
++        let top = top - SIDE_PANEL_PAD;
++        Some([
++            left,
++            top,
++            right + SIDE_PANEL_PAD - left,
++            bottom + SIDE_PANEL_PAD - top,
++        ])
++    }
++
 +    pub(super) fn draw(
 +        &self,
 +        batch: &mut HudBatch,
@@ -27665,7 +27760,9 @@ index 0000000000..636c84bd82
 +        } else {
 +            title
 +        };
-+        batch.text(atlas, heading, ox + 8.0, oy + 6.0, 0xff404040, false);
++        if let Some(color) = self.variant.title_color() {
++            batch.text(atlas, heading, ox + 8.0, oy + 6.0, color, false);
++        }
 +        if self.variant == Variant::SuppNoticeBoard {
 +            let page = format!(
 +                "Page {}/{}",
@@ -29958,18 +30055,172 @@ index 0000000000..636c84bd82
 +            }
 +        }
 +    }
++
++    // Expected texture sizes come from the Java screens named in each case; the panel is the
++    // bounding box of the Horizon-only controls beyond the texture, padded by SIDE_PANEL_PAD.
++    #[test]
++    fn wide_mod_menu_side_panels_match_java_textures_and_controls() {
++        use crate::game::mod_menus::screen_background::{SidePanel, draw, sprite_name};
++        let cases = [
++            // AugmentingScreen: blit 176x222 of the 256x307 sheet.
++            (
++                "apotheosis:augmenting",
++                [176.0, 222.0],
++                [180.0, 16.0, 174.0, 111.0],
++            ),
++            // EnchLibraryScreen: imageHeight 230.
++            (
++                "apothic_enchanting:library",
++                [176.0, 230.0],
++                [180.0, 16.0, 174.0, 111.0],
++            ),
++            // WorkbenchScreen: the whole 256x256 sheet.
++            (
++                "chipped:workbench",
++                [256.0, 256.0],
++                [256.0, 16.0, 98.0, 131.0],
++            ),
++            // InscriptionTableScreen: 256x166 of the sheet.
++            (
++                "irons_spellbooks:inscription_table_menu",
++                [256.0, 166.0],
++                [256.0, 16.0, 98.0, 111.0],
++            ),
++            // ScrollForgeScreen: 218x166 of the sheet.
++            (
++                "irons_spellbooks:scroll_forge_menu",
++                [218.0, 166.0],
++                [218.0, 16.0, 136.0, 111.0],
++            ),
++            // NoticeBoardScreen: 176x166 sheet region.
++            (
++                "supplementaries:notice_board",
++                [176.0, 166.0],
++                [180.0, 16.0, 174.0, 210.0],
++            ),
++        ];
++        let origin = (10.0, 20.0);
++        for (id, [texture_w, texture_h], expected) in cases {
++            let variant = Variant::from_id(id).unwrap();
++            let state = State::open(id, &extra_for(variant)).unwrap().unwrap();
++            let (menu_w, menu_h) = variant.size();
++            let side = state.side_panel().unwrap();
++            assert_eq!(side, expected, "{id}");
++            assert!(side[0] >= texture_w, "{id} panel overlaps the texture");
++            assert!(side[0] + side[2] <= menu_w && side[1] + side[3] <= menu_h, "{id}");
++
++            let mut controls: Vec<[f32; 4]> = (0..state.buttons().len())
++                .map(|idx| state.button_rect(idx))
++                .collect();
++            if state.buttons().iter().any(|(action, _)| *action == "cprev") {
++                controls.extend((0..6).map(State::candidate_rect));
++            }
++            controls.extend(variant.side_text_regions().iter().copied());
++            let beyond: Vec<[f32; 4]> = controls
++                .into_iter()
++                .filter(|[x, _, w, _]| x + w > texture_w)
++                .collect();
++            for [x, y, w, h] in &beyond {
++                assert!(
++                    x.max(texture_w) >= side[0]
++                        && *y >= side[1]
++                        && x + w <= side[0] + side[2]
++                        && y + h <= side[1] + side[3],
++                    "{id} control outside the panel"
++                );
++            }
++            let left = beyond.iter().map(|r| r[0].max(texture_w)).fold(f32::MAX, f32::min);
++            let top = beyond.iter().map(|r| r[1]).fold(f32::MAX, f32::min);
++            let right = beyond.iter().map(|r| r[0] + r[2]).fold(0.0, f32::max);
++            let bottom = beyond.iter().map(|r| r[1] + r[3]).fold(0.0, f32::max);
++            assert_eq!(side[1], top - SIDE_PANEL_PAD, "{id} empty strip above");
++            assert_eq!(side[1] + side[3], bottom + SIDE_PANEL_PAD, "{id} empty strip below");
++            assert_eq!(side[0] + side[2], right + SIDE_PANEL_PAD, "{id} empty strip right");
++            assert_eq!(side[0], (left - SIDE_PANEL_PAD).max(texture_w), "{id} empty strip left");
++
++            let mut atlas =
++                HudAtlas::build(std::path::Path::new("/nonexistent/horizon-test-assets")).unwrap();
++            let sprite = atlas.sprites["horizon/map0"];
++            atlas.sprites.insert(sprite_name(id).unwrap().into(), sprite);
++            let mut batch = HudBatch::new([1280, 720]);
++            assert!(draw(
++                &mut batch,
++                &atlas,
++                origin,
++                (menu_w, menu_h),
++                id,
++                SidePanel::Rect(side),
++                Vec::<(f32, f32)>::new,
++            ));
++            let mut reference = HudBatch::new([1280, 720]);
++            recessed_panel(
++                &mut reference,
++                &atlas,
++                [origin.0 + side[0], origin.1 + side[1], side[2], side[3]],
++                0xffc6c6c6,
++            );
++            assert_eq!(batch.vertices.len(), 6 + reference.vertices.len(), "{id}");
++            assert_eq!(batch.vertices[0].pos, [origin.0, origin.1], "{id}");
++            assert_eq!(
++                batch.vertices[2].pos,
++                [origin.0 + texture_w, origin.1 + texture_h],
++                "{id}"
++            );
++            let drawn: Vec<[f32; 2]> = batch.vertices[6..].iter().map(|v| v.pos).collect();
++            let wanted: Vec<[f32; 2]> = reference.vertices.iter().map(|v| v.pos).collect();
++            assert_eq!(drawn, wanted, "{id}");
++        }
++    }
++
++    // AdventureContainerScreen, GemCaseScreen and EnchLibraryScreen override renderLabels
++    // with an empty body, so Java draws neither the title nor the "Inventory" label there.
++    #[test]
++    fn adventure_menu_labels_follow_java_empty_render_labels() {
++        for id in [
++            "apotheosis:augmenting",
++            "apotheosis:gem_cutting",
++            "apotheosis:salvage",
++            "apotheosis:gem_case",
++            "apothic_enchanting:library",
++        ] {
++            let variant = Variant::from_id(id).unwrap();
++            assert_eq!(variant.title_color(), None, "{id}");
++            assert_eq!(variant.inventory_label_color(), None, "{id}");
++        }
++        // WorkbenchScreen.renderLabels uses 0x404040; the other screens keep the vanilla colour.
++        for id in [
++            "chipped:workbench",
++            "irons_spellbooks:inscription_table_menu",
++            "irons_spellbooks:scroll_forge_menu",
++            "supplementaries:notice_board",
++        ] {
++            let variant = Variant::from_id(id).unwrap();
++            assert_eq!(variant.title_color(), Some(0xff404040), "{id}");
++            assert_eq!(variant.inventory_label_color(), Some(0xff404040), "{id}");
++        }
++    }
 +}
 diff --git a/crates/horizon-client/src/game/mod_menus/screen_background.rs b/crates/horizon-client/src/game/mod_menus/screen_background.rs
 new file mode 100644
-index 0000000000..53ad9a67ba
+index 0000000000..4cacb0d33a
 --- /dev/null
 +++ b/crates/horizon-client/src/game/mod_menus/screen_background.rs
-@@ -0,0 +1,428 @@
+@@ -0,0 +1,462 @@
 +//! Shared backdrops for generic mod menu renderers.
 +
 +use horizon_client::hud::{HudAtlas, HudBatch};
 +
 +use super::ae2_machines::{recessed_panel, slot_frame};
++
++/// What to draw beside the Java texture when the menu is wider than the texture.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub(super) enum SidePanel {
++    /// Everything between the texture edge and the menu edge.
++    Remainder,
++    /// A panel at this menu-relative rectangle, sized to the Horizon-only controls.
++    Rect([f32; 4]),
++    Hidden,
++}
 +
 +#[derive(Clone, Copy, Debug, PartialEq)]
 +struct Background {
@@ -30082,12 +30333,22 @@ index 0000000000..53ad9a67ba
 +    })
 +}
 +
++pub(super) fn texture_width(id: &str) -> Option<f32> {
++    background(id).map(|background| background.source[2])
++}
++
++#[cfg(test)]
++pub(super) fn sprite_name(id: &str) -> Option<&'static str> {
++    background(id).map(|background| background.sprite)
++}
++
 +pub(super) fn draw<I: IntoIterator<Item = (f32, f32)>>(
 +    batch: &mut HudBatch,
 +    atlas: &HudAtlas,
 +    origin @ (ox, oy): (f32, f32),
 +    (w, h): (f32, f32),
 +    id: &str,
++    side: SidePanel,
 +    slots: impl FnOnce() -> I,
 +) -> bool {
 +    let background = background(id);
@@ -30099,9 +30360,14 @@ index 0000000000..53ad9a67ba
 +    match textured {
 +        Some(background) => {
 +            let [_, _, width, _] = background.source;
-+            if width < w {
-+                // Keep the existing Horizon controls beside the Java panel.
-+                recessed_panel(batch, atlas, [ox + width, oy, w - width, h], 0xffc6c6c6);
++            // Keep the Horizon-only controls beside the Java panel.
++            let panel = match side {
++                SidePanel::Remainder => (width < w).then_some([width, 0.0, w - width, h]),
++                SidePanel::Rect(rect) => Some(rect),
++                SidePanel::Hidden => None,
++            };
++            if let Some([x, y, panel_w, panel_h]) = panel {
++                recessed_panel(batch, atlas, [ox + x, oy + y, panel_w, panel_h], 0xffc6c6c6);
 +            }
 +        }
 +        None => recessed_panel(batch, atlas, [ox, oy, w, h], 0xffc6c6c6),
@@ -30357,7 +30623,15 @@ index 0000000000..53ad9a67ba
 +        let mut panel = HudBatch::new([1280, 720]);
 +        recessed_panel(&mut panel, &atlas, [10.0, 20.0, 176.0, 166.0], 0xffc6c6c6);
 +
-+        assert!(draw(&mut batch, &atlas, origin, menu.size(), id, || slots));
++        assert!(draw(
++            &mut batch,
++            &atlas,
++            origin,
++            menu.size(),
++            id,
++            SidePanel::Remainder,
++            || slots,
++        ));
 +        let frames = &batch.vertices[panel.vertices.len()..];
 +        let expected = (0..9)
 +            .map(|i| (8 + i * 18, 142))
@@ -30383,6 +30657,7 @@ index 0000000000..53ad9a67ba
 +            (10.0, 20.0),
 +            (176.0, 222.0),
 +            "apotheosis:augmenting",
++            SidePanel::Remainder,
 +            || [(8.0, 140.0)],
 +        ));
 +        assert_eq!(batch.vertices.len(), 6);
@@ -34391,10 +34666,10 @@ index 0000000000..58eeb68598
 +}
 diff --git a/crates/horizon-client/src/game/mod_menus/storage_menus.rs b/crates/horizon-client/src/game/mod_menus/storage_menus.rs
 new file mode 100644
-index 0000000000..0a70de6ff7
+index 0000000000..f2ab4e5d76
 --- /dev/null
 +++ b/crates/horizon-client/src/game/mod_menus/storage_menus.rs
-@@ -0,0 +1,3277 @@
+@@ -0,0 +1,3432 @@
 +//! Storage-mod menus: Tom's Simple Storage (8), Ars Nouveau Storage Lectern (1),
 +//! and Occultism Storage & Satchels (10).
 +
@@ -34445,6 +34720,8 @@ index 0000000000..0a70de6ff7
 +];
 +/// FilingCabinetScreen: (512 client slots + 8) / 9 rows minus the 5 visible rows.
 +const TOMS_FILING_MAX_ROW: i32 = 52;
++/// LevelEmitterScreen.init: textF.setMaxLength(100), counted in UTF-16 units.
++const TOMS_LEVEL_TEXT_LIMIT: usize = 100;
 +
 +pub(super) const IDS: [&str; 19] = [
 +    "toms_storage:storage_terminal",
@@ -34779,6 +35056,7 @@ index 0000000000..0a70de6ff7
 +    toms_sort_metadata: BTreeMap<i32, (String, Option<String>, Option<i32>)>,
 +    toms_sort_generation: u64,
 +    scroll_row: i32,
++    filing_progress: f32,
 +    storage_tabs: Vec<String>,
 +    selected_tab: Option<String>,
 +    link_channels: Vec<Tag>,
@@ -34887,6 +35165,7 @@ index 0000000000..0a70de6ff7
 +            toms_sort_metadata: BTreeMap::new(),
 +            toms_sort_generation: 0,
 +            scroll_row: 0,
++            filing_progress: 0.0,
 +            storage_tabs: Vec::new(),
 +            selected_tab: None,
 +            link_channels: Vec::new(),
@@ -34986,18 +35265,38 @@ index 0000000000..0a70de6ff7
 +        self.data[1] = (count >> 16) & 0xFFFF;
 +    }
 +
-+    fn toms_level_payload(&self) -> Action {
++    fn toms_level_data(&self) -> Vec<u8> {
 +        let tag = Tag::compound([
 +            ("count", Tag::Int(self.toms_level_count())),
 +            ("lessThan", Tag::Byte(i8::from(self.data[2] > 0))),
 +        ]);
 +        let mut writer = Writer::new();
 +        writer.nbt(&tag);
-+        Action::Send(TOMS_DATA_CHANNEL, writer.data)
++        writer.data
++    }
++
++    fn toms_level_payload(&self) -> Action {
++        Action::Send(TOMS_DATA_CHANNEL, self.toms_level_data())
 +    }
 +
 +    fn scroll_filing_cabinet(&mut self, delta: i32) -> Action {
 +        let row = (self.scroll_row + delta).clamp(0, TOMS_FILING_MAX_ROW);
++        if row == self.scroll_row {
++            return Action::Consumed;
++        }
++        self.scroll_row = row;
++        self.filing_progress = row as f32 / TOMS_FILING_MAX_ROW as f32;
++        Action::Button(row)
++    }
++
++    /// FilingCabinetScreen.mouseScrolled: currentScroll -= scrollY / rows, clamped to 0..1,
++    /// wherever the cursor is; containerTick then scrolls to (int)(rows * currentScroll + 0.5)
++    /// when that row changed.
++    fn scroll_filing_cabinet_wheel(&mut self, delta: f32) -> Action {
++        let progress =
++            f64::from(self.filing_progress) - f64::from(delta) / f64::from(TOMS_FILING_MAX_ROW);
++        self.filing_progress = (progress as f32).clamp(0.0, 1.0);
++        let row = (f64::from(TOMS_FILING_MAX_ROW as f32 * self.filing_progress) + 0.5) as i32;
 +        if row == self.scroll_row {
 +            return Action::Consumed;
 +        }
@@ -35246,7 +35545,14 @@ index 0000000000..0a70de6ff7
 +            .map(|(point, entry)| (point, &entry.stack, entry.count))
 +    }
 +
-+    pub(super) fn wheel(&mut self, point: (f32, f32), delta: f32) -> bool {
++    pub(super) fn wheel_action(&mut self, point: (f32, f32), delta: f32) -> (bool, Action) {
++        if self.variant == Variant::TomsFilingCabinet {
++            return (true, self.scroll_filing_cabinet_wheel(delta));
++        }
++        (self.wheel(point, delta), Action::Ignored)
++    }
++
++    fn wheel(&mut self, point: (f32, f32), delta: f32) -> bool {
 +        let Some(layout) = self
 +            .catalog_layout()
 +            .filter(|layout| contains(layout.area(), point) || contains(layout.scrollbar(), point))
@@ -35962,7 +36268,12 @@ index 0000000000..0a70de6ff7
 +            self.set_toms_level_count(count);
 +            self.search = count.to_string();
 +            self.focused = false;
-+            return Some(self.toms_level_payload());
++            // AmountBtn.evt: textF.setValue(...) fires the responder (one send), then send().
++            let data = self.toms_level_data();
++            return Some(Action::SendPair([
++                (TOMS_DATA_CHANNEL, data.clone()),
++                (TOMS_DATA_CHANNEL, data),
++            ]));
 +        }
 +        if self.variant == Variant::ArsStorageLectern {
 +            match id.as_str() {
@@ -36290,9 +36601,20 @@ index 0000000000..0a70de6ff7
 +        if !self.focused || !self.has_search_field() {
 +            return Action::Ignored;
 +        }
-+        for ch in text.chars().filter(|c| !c.is_control()) {
-+            if self.search.len() < 128 {
++        if self.variant == Variant::TomsLevelEmitter {
++            let mut used = self.search.encode_utf16().count();
++            for ch in text.chars().filter(|c| !c.is_control()) {
++                used += ch.len_utf16();
++                if used > TOMS_LEVEL_TEXT_LIMIT {
++                    break;
++                }
 +                self.search.push(ch);
++            }
++        } else {
++            for ch in text.chars().filter(|c| !c.is_control()) {
++                if self.search.len() < 128 {
++                    self.search.push(ch);
++                }
 +            }
 +        }
 +        self.catalog_row = 0;
@@ -37274,6 +37596,16 @@ index 0000000000..0a70de6ff7
 +        (*count, *less_than)
 +    }
 +
++    // LevelEmitterScreen$AmountBtn.evt: textF.setValue fires the responder's send(), then
++    // evt calls send() again, so one click is two identical packets.
++    fn level_emitter_pair(action: Action) -> (i32, i8) {
++        let Action::SendPair([first, second]) = action else {
++            panic!("expected two level emitter data packets");
++        };
++        assert_eq!(first, second);
++        level_emitter_packet(Action::Send(first.0, first.1))
++    }
++
 +    #[test]
 +    fn toms_level_emitter_uses_int_data_slots_last_valid_count_and_amount_buttons() {
 +        let mut menu = State::open("toms_storage:level_emitter", &[])
@@ -37321,27 +37653,27 @@ index 0000000000..0a70de6ff7
 +        let plus = (111.0, 17.0);
 +        let minus = (111.0, 57.0);
 +        assert_eq!(
-+            level_emitter_packet(menu.click(plus, 0, false, false, false, false)),
++            level_emitter_pair(menu.click(plus, 0, false, false, false, false)),
 +            (1042, 1)
 +        );
 +        assert_eq!(
-+            level_emitter_packet(menu.click(plus, 0, true, false, false, false)),
++            level_emitter_pair(menu.click(plus, 0, true, false, false, false)),
 +            (1106, 1)
 +        );
 +        assert_eq!(menu.search, "1106");
 +        assert_eq!(
-+            level_emitter_packet(menu.click(minus, 0, false, false, false, false)),
++            level_emitter_pair(menu.click(minus, 0, false, false, false, false)),
 +            (106, 1)
 +        );
 +        assert_eq!(
-+            level_emitter_packet(menu.click(minus, 0, false, false, false, false)),
++            level_emitter_pair(menu.click(minus, 0, false, false, false, false)),
 +            (0, 1)
 +        );
 +        // Java int addition wraps before the clamp: i32::MAX + 1 becomes 0.
 +        menu.search = i32::MAX.to_string();
 +        assert_eq!(level_emitter_packet(menu.send_search()), (i32::MAX, 1));
 +        assert_eq!(
-+            level_emitter_packet(menu.click((21.0, 17.0), 0, false, false, false, false)),
++            level_emitter_pair(menu.click((21.0, 17.0), 0, false, false, false, false)),
 +            (0, 1)
 +        );
 +        // PhantomSlot (43, 38), then player rows at y 84 and hotbar at y 142.
@@ -37469,6 +37801,104 @@ index 0000000000..0a70de6ff7
 +        assert_eq!(menu.incoming_slot(72), Some(0));
 +        assert_eq!(menu.slot_position(0), Some((8.0, 179.0)));
 +        assert_eq!(menu.incoming_slot(81), None);
++    }
++
++    #[test]
++    fn toms_level_emitter_amount_click_sends_two_identical_packets_and_text_caps_at_100_chars() {
++        let mut menu = State::open("toms_storage:level_emitter", &[])
++            .unwrap()
++            .unwrap();
++        menu.set_data(2, 1);
++        // AmountBtn.evt: count += v; textF.setValue(count) -> responder send(); then send().
++        let Action::SendPair(packets) = menu.click((111.0, 17.0), 0, false, false, false, false)
++        else {
++            panic!("expected the responder send and the explicit send");
++        };
++        let mut expected = Writer::new();
++        expected.nbt(&Tag::compound([
++            ("count", Tag::Int(1000)),
++            ("lessThan", Tag::Byte(1)),
++        ]));
++        assert_eq!(packets[0], (TOMS_DATA_CHANNEL, expected.data.clone()));
++        assert_eq!(packets[1], (TOMS_DATA_CHANNEL, expected.data));
++        // LevelEmitterScreen.init: textF.setMaxLength(100) counts characters, not bytes.
++        menu.search.clear();
++        menu.focused = true;
++        menu.push_text(&"7".repeat(150));
++        assert_eq!(menu.search.chars().count(), 100);
++        menu.push_text("9");
++        assert_eq!(menu.search.chars().count(), 100);
++        menu.search.clear();
++        menu.push_text(&"\u{e9}".repeat(120));
++        assert_eq!(menu.search.chars().count(), 100);
++        assert_eq!(menu.search.len(), 200);
++        // Other Tom's text fields keep the 128-byte cap.
++        let mut filter = State::open("toms_storage:tag_item_filter", &[])
++            .unwrap()
++            .unwrap();
++        filter.focused = true;
++        filter.push_text(&"a".repeat(200));
++        assert_eq!(filter.search.len(), 128);
++    }
++
++    #[test]
++    fn toms_filing_cabinet_wheel_scrolls_like_java_mouse_scrolled() {
++        let mut menu = State::open("toms_storage:filing_cabinet", &[])
++            .unwrap()
++            .unwrap();
++        // FilingCabinetScreen.mouseScrolled: currentScroll -= scrollY / 52 (clamped to 0..1)
++        // anywhere on screen; containerTick scrolls to (int)(52 * currentScroll + 0.5).
++        let outside = (-50.0, -50.0);
++        assert!(matches!(
++            menu.wheel_action(outside, 1.0),
++            (true, Action::Consumed)
++        ));
++        for row in 1..=3 {
++            assert!(
++                matches!(menu.wheel_action(outside, -1.0), (true, Action::Button(b)) if b == row),
++                "row {row}"
++            );
++        }
++        assert!(matches!(
++            menu.wheel_action((10.0, 10.0), 1.0),
++            (true, Action::Button(2))
++        ));
++        // A fractional wheel accumulates in currentScroll before the row changes.
++        assert!(matches!(
++            menu.wheel_action(outside, -0.4),
++            (true, Action::Consumed)
++        ));
++        assert!(matches!(
++            menu.wheel_action(outside, -0.4),
++            (true, Action::Button(3))
++        ));
++        // The scrollbar is clamped at 52 rows.
++        assert!(matches!(
++            menu.wheel_action(outside, -1000.0),
++            (true, Action::Button(52))
++        ));
++        assert!(matches!(
++            menu.wheel_action(outside, -1.0),
++            (true, Action::Consumed)
++        ));
++        // The Up/Down buttons keep the wheel in step.
++        let [ux, uy, _, _] = menu.button_rect(0);
++        assert!(matches!(
++            menu.click((ux + 1.0, uy + 1.0), 0, false, false, false, false),
++            Action::Button(51)
++        ));
++        assert!(matches!(
++            menu.wheel_action(outside, 1.0),
++            (true, Action::Button(50))
++        ));
++        // Other menus keep their own wheel handling and send nothing here.
++        let mut emitter = State::open("toms_storage:level_emitter", &[])
++            .unwrap()
++            .unwrap();
++        assert!(matches!(
++            emitter.wheel_action(outside, 1.0),
++            (false, Action::Ignored)
++        ));
 +    }
 +
 +    fn assert_occultism_open_bounds(id: &str, extra: &[u8]) {
@@ -37905,10 +38335,10 @@ index 0000000000..eef2670b56
 +}
 diff --git a/crates/horizon-client/src/game/mod_menus/waystones.rs b/crates/horizon-client/src/game/mod_menus/waystones.rs
 new file mode 100644
-index 0000000000..c54e37c9c5
+index 0000000000..016527235f
 --- /dev/null
 +++ b/crates/horizon-client/src/game/mod_menus/waystones.rs
-@@ -0,0 +1,1511 @@
+@@ -0,0 +1,1638 @@
 +//! Shared Waystones 21.1.46 destination selection menu.
 +
 +use super::ae2::Click;
@@ -37979,6 +38409,8 @@ index 0000000000..c54e37c9c5
 +pub(super) const SORTING_INDEX_CHANNEL: &str = "waystones:sorting_index";
 +pub(super) const PLAYER_COOLDOWNS_CHANNEL: &str = "waystones:player_waystone_cooldowns";
 +pub(super) const SET_PREFERENCES_CHANNEL: &str = "waystones:clientbound_set_preferences";
++pub(super) const EDIT_WAYSTONE_CHANNEL: &str = "waystones:edit_waystone";
++pub(super) const MANAGE_MODIFIERS_CHANNEL: &str = "waystones:request_manage_waystone_modifiers";
 +pub(super) const SYNC_CONFIG_CHANNEL: &str = "waystones:sync_config";
 +
 +#[derive(Clone, Debug)]
@@ -38178,6 +38610,9 @@ index 0000000000..c54e37c9c5
 +    active_group: Option<String>,
 +    player_dimension: String,
 +    player_position: [f64; 3],
++    pending: Vec<(&'static str, Vec<u8>)>,
++    close_requested: bool,
++    edit_saved: bool,
 +}
 +
 +impl State {
@@ -38222,6 +38657,9 @@ index 0000000000..c54e37c9c5
 +            active_group: None,
 +            player_dimension: String::new(),
 +            player_position: [0.0; 3],
++            pending: Vec::new(),
++            close_requested: false,
++            edit_saved: false,
 +        })
 +    }
 +
@@ -38264,6 +38702,9 @@ index 0000000000..c54e37c9c5
 +            active_group: None,
 +            player_dimension: String::new(),
 +            player_position: [0.0; 3],
++            pending: Vec::new(),
++            close_requested: false,
++            edit_saved: false,
 +        })
 +    }
 +
@@ -38307,6 +38748,9 @@ index 0000000000..c54e37c9c5
 +            active_group: None,
 +            player_dimension: String::new(),
 +            player_position: [0.0; 3],
++            pending: Vec::new(),
++            close_requested: false,
++            edit_saved: false,
 +        })
 +    }
 +
@@ -38563,7 +39007,11 @@ index 0000000000..c54e37c9c5
 +                KeyCode::Backspace => {
 +                    self.edit_name.pop();
 +                }
-+                KeyCode::Enter => self.focused = false,
++                KeyCode::Enter => {
++                    // keyPressed: Enter or Escape with the name field focused calls onClose().
++                    self.focused = false;
++                    self.close_requested = true;
++                }
 +                KeyCode::Escape => {
 +                    self.focused = false;
 +                    return false;
@@ -38585,6 +39033,34 @@ index 0000000000..c54e37c9c5
 +            _ => return false,
 +        }
 +        true
++    }
++
++    /// EditWaystoneMessage.encode: writeUUID, writeUtf(name), writeEnum(visibility).
++    fn edit_packet(&self) -> Vec<u8> {
++        let mut w = Writer::new();
++        w.uuid(self.edit_uuid);
++        w.string(&self.edit_name);
++        w.varint(self.edit_visibility);
++        w.data
++    }
++
++    /// WaystoneEditScreen.onClose: saveWaystoneSettings() runs on every close of the edit
++    /// screen unless the Save button already sent it; it sends nothing when !canEdit().
++    pub(super) fn close_action(&self) -> Option<Click> {
++        if self.mode != KindMode::Edit || !self.can_edit() || self.edit_saved {
++            return None;
++        }
++        Some(Click::Send(EDIT_WAYSTONE_CHANNEL, self.edit_packet()))
++    }
++
++    /// Packets that go out before the action a click or key returned.
++    pub(super) fn take_pending(&mut self) -> Vec<(&'static str, Vec<u8>)> {
++        std::mem::take(&mut self.pending)
++    }
++
++    /// True once when the screen asked to close itself (Save button, Enter in the name field).
++    pub(super) fn take_close_request(&mut self) -> bool {
++        std::mem::take(&mut self.close_requested)
 +    }
 +
 +    pub(super) fn click(&mut self, point: (f32, f32), button: u8) -> Click {
@@ -38611,21 +39087,25 @@ index 0000000000..c54e37c9c5
 +                self.edit_visibility = self.visibility_options[idx];
 +                return Click::Consumed;
 +            }
++            // The Save button runs onClose(): saveWaystoneSettings(), then the screen closes
++            // without a second save.
 +            if contains(EDIT_SAVE, point) && can_edit {
-+                let mut w = Writer::new();
-+                w.uuid(self.edit_uuid);
-+                w.string(&self.edit_name);
-+                w.varint(self.edit_visibility);
-+                return Click::Send("waystones:edit_waystone", w.data);
++                self.close_requested = true;
++                self.edit_saved = true;
++                return Click::Send(EDIT_WAYSTONE_CHANNEL, self.edit_packet());
 +            }
-+            // The modifier button is active only when canEdit and requests Waystone.getPos().
++            // The modifier button is active only when canEdit: saveWaystoneSettings() first,
++            // then RequestManageWaystoneModifiersMessage(Waystone.getPos()).
 +            if contains(EDIT_MODIFIERS, point)
 +                && can_edit
 +                && let Some(waystone) = &self.source
 +            {
 +                let mut w = Writer::new();
 +                w.i64(pack_block_pos(waystone.position));
-+                return Click::Send("waystones:request_manage_waystone_modifiers", w.data);
++                let request = w.data;
++                let save = self.edit_packet();
++                self.pending.push((EDIT_WAYSTONE_CHANNEL, save));
++                return Click::Send(MANAGE_MODIFIERS_CHANNEL, request);
 +            }
 +            return Click::Consumed;
 +        }
@@ -39418,6 +39898,83 @@ index 0000000000..c54e37c9c5
 +        assert_eq!(mods.slot_position(0), Some((8.0, 162.0)));
 +        assert_eq!(mods.incoming_slot(41), None);
 +        assert!(matches!(mods.click((81.0, 46.0), 0), Click::Ignored));
++    }
++
++    fn edit_bytes(name: &str, visibility: i32) -> Vec<u8> {
++        let mut expected = Writer::new();
++        expected.uuid(0xABCD);
++        expected.string(name);
++        expected.varint(visibility);
++        expected.data
++    }
++
++    #[test]
++    fn edit_screen_saves_on_close_on_enter_and_with_the_save_button_but_never_twice() {
++        // WaystoneEditScreen.onClose() = saveWaystoneSettings() + super.onClose();
++        // saveWaystoneSettings sends EditWaystoneMessage(uid, nameField.getValue(),
++        // visibilityButton.getVisibility()) only when menu.canEdit().
++        let mut edit = State::open(EDIT_ID, &fixture_edit()).unwrap();
++        edit.click(at(EDIT_NAME), 1);
++        edit.push_search("Town");
++        let Some(Click::Send(channel, bytes)) = edit.close_action() else {
++            panic!("closing the edit screen must save");
++        };
++        assert_eq!(channel, "waystones:edit_waystone");
++        assert_eq!(bytes, edit_bytes("Town", 1));
++        assert_eq!(bytes.len(), 16 + 1 + 4 + 1);
++        // keyPressed: Enter with the focused name field calls onClose(); the key itself
++        // sends nothing, the close path saves once.
++        edit.click(at(EDIT_NAME), 0);
++        assert!(edit.focused);
++        assert!(!edit.take_close_request());
++        assert!(edit.key(KeyCode::Enter));
++        assert!(!edit.focused);
++        assert!(edit.take_close_request());
++        assert!(!edit.take_close_request());
++        assert!(edit.take_pending().is_empty());
++        assert!(matches!(edit.close_action(), Some(Click::Send(..))));
++        // The Save button is onClose(): one save, then the close must not send it again.
++        let Click::Send(channel, bytes) = edit.click(at(EDIT_SAVE), 0) else {
++            panic!("expected edit_waystone");
++        };
++        assert_eq!(channel, "waystones:edit_waystone");
++        assert_eq!(bytes, edit_bytes("Town", 1));
++        assert!(edit.take_close_request());
++        assert!(edit.close_action().is_none());
++        // Without canEdit() saveWaystoneSettings() sends nothing, and only the edit screen
++        // saves.
++        let locked =
++            State::open(EDIT_ID, &edit_extra("Spawn", Some("Not yours"), &[0, 2])).unwrap();
++        assert!(locked.close_action().is_none());
++        let modifiers = State::open(MODIFIERS_ID, &fixture_modifiers()).unwrap();
++        assert!(modifiers.close_action().is_none());
++    }
++
++    #[test]
++    fn edit_screen_modifier_button_sends_the_save_first_then_the_modifier_request() {
++        // WaystoneEditScreen.lambda$init$1: saveWaystoneSettings(), then
++        // RequestManageWaystoneModifiersMessage(menu.getWaystone().getPos()).
++        let mut edit = State::open(EDIT_ID, &fixture_edit()).unwrap();
++        edit.click(at(EDIT_VISIBILITY), 0);
++        assert_eq!(edit.edit_visibility, 0);
++        let Click::Send(channel, bytes) = edit.click(at(EDIT_MODIFIERS), 0) else {
++            panic!("expected request_manage_waystone_modifiers");
++        };
++        let mut request = Writer::new();
++        request.i64(pack_block_pos([0, 0, 0]));
++        assert_eq!(
++            (channel, bytes),
++            ("waystones:request_manage_waystone_modifiers", request.data)
++        );
++        // Two packets in total: the pending save goes out before the returned request.
++        assert_eq!(
++            edit.take_pending(),
++            vec![("waystones:edit_waystone", edit_bytes("Spawn", 0))]
++        );
++        assert!(edit.take_pending().is_empty());
++        // The screen stays open: no close request and a later close still saves.
++        assert!(!edit.take_close_request());
++        assert!(matches!(edit.close_action(), Some(Click::Send(..))));
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/remote.rs b/crates/horizon-client/src/game/remote.rs
