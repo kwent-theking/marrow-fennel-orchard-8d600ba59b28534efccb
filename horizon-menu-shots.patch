@@ -2486,10 +2486,10 @@ index 0000000000..f4ae19b6e8
 +}
 diff --git a/crates/horizon-client/src/game/mod_menus.rs b/crates/horizon-client/src/game/mod_menus.rs
 new file mode 100644
-index 0000000000..2a052596a2
+index 0000000000..5efef3198a
 --- /dev/null
 +++ b/crates/horizon-client/src/game/mod_menus.rs
-@@ -0,0 +1,3374 @@
+@@ -0,0 +1,3371 @@
 +//! Client screens for menus whose control data or slot order differs from vanilla.
 +
 +use super::{Game, Screen};
@@ -3740,27 +3740,17 @@ index 0000000000..2a052596a2
 +            Menu::Ae2Extra(_) | Menu::Standard(_) | Menu::Create(_)
 +                | Menu::ComputerCraft(_) | Menu::MagicTech(_)
 +        ) && self.remote_menu_type().is_some_and(|id| {
-+            let side = match menu {
-+                Menu::MagicTech(state) => state
-+                    .side_panel()
-+                    .map_or(screen_background::SidePanel::Hidden, screen_background::SidePanel::Rect),
-+                _ => screen_background::SidePanel::Remainder,
-+            };
-+            screen_background::draw(batch, atlas, origin, menu.size(), id, side, || {
++            screen_background::draw(batch, atlas, origin, menu.size(), id, || {
 +                self.slots()
 +                    .into_iter()
 +                    .filter_map(|slot| menu.slot_position(slot))
 +            })
 +        });
-+        let inventory_color = match menu {
-+            Menu::MagicTech(state) => state.variant.inventory_label_color(),
-+            _ => Some(0xff404040),
-+        };
 +        if background_drawn
-+            && let Some(color) = inventory_color
++            && !matches!(menu, Menu::MagicTech(_))
 +            && let Some((x, y)) = menu.slot_position(9)
 +        {
-+            batch.text(atlas, &inventory, ox + x, oy + y - 11.0, color, false);
++            batch.text(atlas, &inventory, ox + x, oy + y - 11.0, 0xff404040, false);
 +        }
 +        match menu {
 +            Menu::Storage(state) => {
@@ -3897,7 +3887,14 @@ index 0000000000..2a052596a2
 +            }
 +            Menu::Equipment(state) => state.draw(batch, atlas, origin, &title, self.cursor),
 +            Menu::MagicTech(state) => {
-+                state.draw(batch, atlas, origin, &title, self.cursor, background_drawn);
++                state.draw(
++                    batch,
++                    atlas,
++                    origin,
++                    (&title, &inventory),
++                    self.cursor,
++                    background_drawn,
++                );
 +                for (stack, x, y) in state.visible_trade_items() {
 +                    if let Some(item) = self.to_stack(&Some(stack.clone())) {
 +                        self.draw_item(batch, &item, ox + x, oy + y);
@@ -24658,10 +24655,10 @@ index 0000000000..2412299408
 +}
 diff --git a/crates/horizon-client/src/game/mod_menus/magic_tech_menus.rs b/crates/horizon-client/src/game/mod_menus/magic_tech_menus.rs
 new file mode 100644
-index 0000000000..ab6dfece9d
+index 0000000000..5a103d2ea6
 --- /dev/null
 +++ b/crates/horizon-client/src/game/mod_menus/magic_tech_menus.rs
-@@ -0,0 +1,5538 @@
+@@ -0,0 +1,5578 @@
 +//! Magic, RPG, Pipez, Industrial Foregoing, Supplementaries (remaining 5),
 +//! Chipped, and Twilight Forest Uncrafting menus.
 +
@@ -24835,8 +24832,6 @@ index 0000000000..ab6dfece9d
 +    [58.0, 81.0, 112.0, 13.0],
 +    [58.0, 91.0, 112.0, 13.0],
 +];
-+const LABEL_COLOR: u32 = 0xff404040;
-+const SIDE_PANEL_PAD: f32 = 2.0;
 +const VISIBLE_TRADES: usize = 7;
 +const TRADE_PREV: [f32; 4] = [8.0, 144.0, 40.0, 14.0];
 +const TRADE_NEXT: [f32; 4] = [52.0, 144.0, 40.0, 14.0];
@@ -25239,39 +25234,6 @@ index 0000000000..ab6dfece9d
 +            Self::PipezFilter => (360.0, 222.0),
 +            Self::ChippedWorkbench => (360.0, 256.0),
 +            _ => (176.0, 166.0),
-+        }
-+    }
-+
-+    /// Java screens whose renderLabels draws nothing: AdventureContainerScreen (augmenting,
-+    /// gem cutting, salvage), GemCaseScreen and EnchLibraryScreen all override it with an
-+    /// empty body. Every other menu keeps the vanilla 0x404040 labels.
-+    fn draws_java_labels(self) -> bool {
-+        !matches!(
-+            self,
-+            Self::ApothAugmenting
-+                | Self::ApothGemCutting
-+                | Self::ApothSalvage
-+                | Self::ApothGemCase
-+                | Self::ApothLibrary
-+        )
-+    }
-+
-+    pub(super) fn title_color(self) -> Option<u32> {
-+        self.draws_java_labels().then_some(LABEL_COLOR)
-+    }
-+
-+    pub(super) fn inventory_label_color(self) -> Option<u32> {
-+        self.draws_java_labels().then_some(LABEL_COLOR)
-+    }
-+
-+    /// Horizon-only text drawn beside the Java texture, relative to the menu origin.
-+    fn side_text_regions(self) -> &'static [[f32; 4]] {
-+        match self {
-+            // The reroll result line, drawn at (182, 80) like every details line.
-+            Self::ApothAugmenting => &[[182.0, 80.0, 170.0, 12.0]],
-+            // "Page n/m" at (182, 18) and up to 16 lines of 27 glyphs from (182, 64).
-+            Self::SuppNoticeBoard => &[[182.0, 18.0, 60.0, 10.0], [182.0, 64.0, 164.0, 160.0]],
-+            _ => &[],
 +        }
 +    }
 +}
@@ -27719,35 +27681,43 @@ index 0000000000..ab6dfece9d
 +        nodes
 +    }
 +
-+    /// Menu-relative rectangle that holds the Horizon-only controls beyond the Java texture,
-+    /// or `None` when the menu has no texture or every control sits on it.
-+    pub(super) fn side_panel(&self) -> Option<[f32; 4]> {
-+        let texture_width = super::screen_background::texture_width(self.variant.id())?;
-+        let buttons = (0..self.buttons().len()).map(|idx| self.button_rect(idx));
-+        let has_candidates = self.buttons().iter().any(|(action, _)| *action == "cprev");
-+        let candidates = (0..6).filter(|_| has_candidates).map(Self::candidate_rect);
-+        let (left, top, right, bottom) = buttons
-+            .chain(candidates)
-+            .chain(self.variant.side_text_regions().iter().copied())
-+            .map(|[x, y, w, h]| (x.max(texture_width), y, x + w, y + h))
-+            .filter(|(left, _, right, _)| left < right)
-+            .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))?;
-+        let left = (left - SIDE_PANEL_PAD).max(texture_width);
-+        let top = top - SIDE_PANEL_PAD;
-+        Some([
-+            left,
-+            top,
-+            right + SIDE_PANEL_PAD - left,
-+            bottom + SIDE_PANEL_PAD - top,
-+        ])
++    fn draw_labels(
++        &self,
++        batch: &mut HudBatch,
++        atlas: &HudAtlas,
++        (ox, oy): (f32, f32),
++        (title, inventory): (&str, &str),
++        background_drawn: bool,
++    ) {
++        if matches!(
++            self.variant,
++            Variant::ApothAugmenting
++                | Variant::ApothGemCutting
++                | Variant::ApothSalvage
++                | Variant::ApothGemCase
++                | Variant::ApothLibrary
++        ) {
++            // AdventureContainerScreen, GemCaseScreen and EnchLibraryScreen
++            // override renderLabels with an empty method.
++            return;
++        }
++        if background_drawn && let Some((x, y)) = self.slot_position(9) {
++            batch.text(atlas, inventory, ox + x, oy + y - 11.0, 0xff404040, false);
++        }
++        let heading = if title.is_empty() {
++            self.variant.id()
++        } else {
++            title
++        };
++        batch.text(atlas, heading, ox + 8.0, oy + 6.0, 0xff404040, false);
 +    }
 +
 +    pub(super) fn draw(
 +        &self,
 +        batch: &mut HudBatch,
 +        atlas: &HudAtlas,
-+        (ox, oy): (f32, f32),
-+        title: &str,
++        origin @ (ox, oy): (f32, f32),
++        labels: (&str, &str),
 +        cursor: (f32, f32),
 +        background_drawn: bool,
 +    ) {
@@ -27755,21 +27725,14 @@ index 0000000000..ab6dfece9d
 +        if !background_drawn {
 +            recessed_panel(batch, atlas, [ox, oy, w, h], 0xffc6c6c6);
 +        }
-+        let heading = if title.is_empty() {
-+            self.variant.id()
-+        } else {
-+            title
-+        };
-+        if let Some(color) = self.variant.title_color() {
-+            batch.text(atlas, heading, ox + 8.0, oy + 6.0, color, false);
-+        }
++        self.draw_labels(batch, atlas, origin, labels, background_drawn);
 +        if self.variant == Variant::SuppNoticeBoard {
 +            let page = format!(
 +                "Page {}/{}",
 +                self.notice_page + usize::from(!self.notice_pages.is_empty()),
 +                self.notice_pages.len()
 +            );
-+            batch.text(atlas, &page, ox + 182.0, oy + 18.0, 0xff404040, false);
++            draw_side_text(batch, atlas, &page, (ox + 182.0, oy + 18.0), 0xff404040);
 +            for (line, text) in self
 +                .notice_lines()
 +                .iter()
@@ -27777,13 +27740,12 @@ index 0000000000..ab6dfece9d
 +                .take(16)
 +                .enumerate()
 +            {
-+                batch.text(
++                draw_side_text(
++                    batch,
 +                    atlas,
 +                    text,
-+                    ox + 182.0,
-+                    oy + 64.0 + line as f32 * 10.0,
++                    (ox + 182.0, oy + 64.0 + line as f32 * 10.0),
 +                    0xff202020,
-+                    false,
 +                );
 +            }
 +        }
@@ -27932,6 +27894,9 @@ index 0000000000..ab6dfece9d
 +            (182.0, 152.0)
 +        } else if self.variant == Variant::PipezFilter {
 +            (182.0, 130.0)
++        } else if self.variant == Variant::ApothAugmenting {
++            // The reroll result sits below the candidate rows.
++            (182.0, 132.0)
 +        } else {
 +            (182.0, 80.0)
 +        };
@@ -27950,14 +27915,12 @@ index 0000000000..ab6dfece9d
 +                    27
 +                })
 +                .collect();
-+            batch.text(
-+                atlas,
-+                &text,
-+                ox + dx,
-+                oy + dy + line as f32 * 12.0,
-+                0xff404040,
-+                false,
-+            );
++            let (x, y) = (ox + dx, oy + dy + line as f32 * 12.0);
++            if self.variant == Variant::ApothAugmenting {
++                draw_side_text(batch, atlas, &text, (x, y), 0xff404040);
++            } else {
++                batch.text(atlas, &text, x, y, 0xff404040, false);
++            }
 +        }
 +        if self.enchanting() {
 +            for slot in 0..3 {
@@ -28079,6 +28042,21 @@ index 0000000000..ab6dfece9d
 +            batch.text(atlas, &text, ox + 8.0, oy + text_y, 0xff404040, false);
 +        }
 +    }
++}
++
++fn draw_side_text(
++    batch: &mut HudBatch,
++    atlas: &HudAtlas,
++    text: &str,
++    (x, y): (f32, f32),
++    color: u32,
++) {
++    if text.trim().is_empty() {
++        return;
++    }
++    let width = HudBatch::text_width(atlas, text);
++    recessed_panel(batch, atlas, [x - 2.0, y - 1.0, width + 4.0, 10.0], 0xffc6c6c6);
++    batch.text(atlas, text, x, y, color, false);
 +}
 +
 +// AbstractScrollerMenu grid in the "filtered" and "recycle" menu_layout: 6x6 from (26, 17).
@@ -28423,6 +28401,209 @@ index 0000000000..ab6dfece9d
 +mod tests {
 +    use super::*;
 +    use horizon_protocol::buf::pack_block_pos;
++
++    fn assert_wide_menu_backdrop(id: &str, sprite: &str, (width, height): (f32, f32)) {
++        let variant = Variant::from_id(id).unwrap();
++        let mut state = State::open(id, &extra_for(variant)).unwrap().unwrap();
++        let mut atlas = HudAtlas::build(std::path::Path::new("/nonexistent/horizon-test-assets"))
++            .unwrap();
++        let origin @ (ox, oy) = (10.0, 20.0);
++        let size = variant.size();
++        let slots: Vec<_> = (0..state.wire_slot_count())
++            .filter_map(|wire| state.incoming_slot(wire))
++            .filter_map(|slot| state.slot_position(slot))
++            .collect();
++        let mut fallback = HudBatch::new([1280, 720]);
++        assert!(super::super::screen_background::draw(
++            &mut fallback,
++            &atlas,
++            origin,
++            size,
++            id,
++            || slots.iter().copied(),
++        ));
++        assert_eq!(fallback.vertices[0].pos, [ox, oy]);
++        assert_eq!(fallback.vertices[2].pos, [ox + width, oy + height]);
++        assert_eq!(fallback.vertices.len(), 12 + slots.len() * 18);
++
++        let sample = atlas.sprites["horizon/map0"];
++        atlas.sprites.insert(sprite.into(), sample);
++        for populated in [false, true] {
++            if populated {
++                if variant == Variant::SuppNoticeBoard {
++                    state.set_notice_pages(vec!["First line\n\nThird line".into()]);
++                } else {
++                    state.set_candidates(
++                        (0..8).map(|i| (i, format!("Choice {i}"), None)).collect(),
++                    );
++                    state.candidate_offset = 2;
++                    state.selected_candidate = Some(2);
++                    if variant == Variant::ApothAugmenting {
++                        state.details = vec!["New affix: example".into()];
++                    }
++                }
++            }
++
++            let mut batch = HudBatch::new([1280, 720]);
++            let drawn = super::super::screen_background::draw(
++                &mut batch,
++                &atlas,
++                origin,
++                size,
++                id,
++                || slots.iter().copied(),
++            );
++            assert!(drawn);
++            assert_eq!(
++                batch.vertices.len(),
++                6,
++                "{id}: the Java texture is the entire backdrop"
++            );
++            assert_eq!(batch.vertices[0].pos, [ox, oy]);
++            assert_eq!(batch.vertices[2].pos, [ox + width, oy + height]);
++
++            state.draw(
++                &mut batch,
++                &atlas,
++                origin,
++                ("Title", "Inventory"),
++                origin,
++                drawn,
++            );
++
++            let text_bounds = |text: &str, y: f32| {
++                [180.0, y - 1.0, HudBatch::text_width(&atlas, text) + 4.0, 10.0]
++            };
++            let mut expected = Vec::new();
++            if variant == Variant::SuppNoticeBoard {
++                expected.push(text_bounds(if populated { "Page 1/1" } else { "Page 0/0" }, 18.0));
++                if populated {
++                    expected.push(text_bounds("First line", 64.0));
++                    expected.push(text_bounds("Third line", 84.0));
++                }
++            }
++            for (index, &(action, _)) in state.buttons().iter().enumerate() {
++                let rect @ [x, y, w, h] = state.button_rect(index);
++                let center = (x + w / 2.0, y + h / 2.0);
++                assert!(contains([0.0, 0.0, size.0, size.1], center));
++                let needs_selection =
++                    variant == Variant::IronsInscription && action == "inscribe" && !populated;
++                assert_eq!(
++                    matches!(state.clone().click(center, 0, 1), Action::Ignored),
++                    needs_selection,
++                    "{id} button {action} hit test"
++                );
++                expected.push(rect);
++            }
++            if populated && variant != Variant::SuppNoticeBoard {
++                expected.extend((0..6).map(State::candidate_rect));
++                if variant == Variant::ApothAugmenting {
++                    expected.push(text_bounds("New affix: example", 132.0));
++                }
++            }
++
++            // Compare the actual outer quads of the drawn control panels with their bounds.
++            let actual: Vec<_> = batch.vertices[6..]
++                .chunks_exact(6)
++                .filter(|quad| quad[0].color == 0xff515151)
++                .map(|quad| (quad[0].pos, quad[2].pos))
++                .collect();
++            let expected: Vec<_> = expected
++                .into_iter()
++                .map(|[x, y, w, h]| ([ox + x, oy + y], [ox + x + w, oy + y + h]))
++                .collect();
++            assert_eq!(actual, expected, "{id}, populated={populated}");
++        }
++    }
++
++    #[test]
++    fn augmenting_backdrop_matches_java_and_control_bounds() {
++        // AugmentingScreen.renderBg.
++        assert_wide_menu_backdrop(
++            "apotheosis:augmenting",
++            "apotheosis:gui/augmenting",
++            (176.0, 222.0),
++        );
++    }
++
++    #[test]
++    fn enchantment_library_backdrop_matches_java_and_control_bounds() {
++        // EnchLibraryScreen.renderBg.
++        assert_wide_menu_backdrop(
++            "apothic_enchanting:library",
++            "apothic_enchanting:gui/library",
++            (176.0, 230.0),
++        );
++    }
++
++    #[test]
++    fn chipped_workbench_backdrop_matches_java_and_control_bounds() {
++        // WorkbenchScreen.renderBg.
++        assert_wide_menu_backdrop(
++            "chipped:workbench",
++            "chipped:gui/container/workbench",
++            (256.0, 256.0),
++        );
++    }
++
++    #[test]
++    fn inscription_table_backdrop_matches_java_and_control_bounds() {
++        // InscriptionTableScreen.renderBg.
++        assert_wide_menu_backdrop(
++            "irons_spellbooks:inscription_table_menu",
++            "irons_spellbooks:gui/inscription_table",
++            (256.0, 166.0),
++        );
++    }
++
++    #[test]
++    fn scroll_forge_backdrop_matches_java_and_control_bounds() {
++        // ScrollForgeScreen.renderBg.
++        assert_wide_menu_backdrop(
++            "irons_spellbooks:scroll_forge_menu",
++            "irons_spellbooks:gui/scroll_forge",
++            (218.0, 166.0),
++        );
++    }
++
++    #[test]
++    fn notice_board_backdrop_matches_java_and_control_bounds() {
++        // NoticeBoardScreen.renderBg.
++        assert_wide_menu_backdrop(
++            "supplementaries:notice_board",
++            "supplementaries:gui/notice_board_gui",
++            (176.0, 166.0),
++        );
++    }
++
++    #[test]
++    fn apotheosis_and_library_labels_match_java_empty_render_labels() {
++        let atlas = HudAtlas::build(std::path::Path::new("/nonexistent/horizon-test-assets"))
++            .unwrap();
++        for id in [
++            // AugmentingScreen, GemCuttingScreen and SalvagingScreen inherit the empty
++            // AdventureContainerScreen.renderLabels.
++            "apotheosis:augmenting",
++            "apotheosis:gem_cutting",
++            "apotheosis:salvage",
++            // GemCaseScreen.renderLabels and EnchLibraryScreen.renderLabels return immediately.
++            "apotheosis:gem_case",
++            "apothic_enchanting:library",
++        ] {
++            let state = State::open(id, &[]).unwrap().unwrap();
++            for background_drawn in [false, true] {
++                let mut batch = HudBatch::new([1280, 720]);
++                state.draw_labels(
++                    &mut batch,
++                    &atlas,
++                    (10.0, 20.0),
++                    ("Title", "Inventory"),
++                    background_drawn,
++                );
++                assert!(batch.vertices.is_empty(), "{id} should emit no label glyphs");
++            }
++        }
++    }
 +
 +    #[test]
 +    fn remaining_catalogues_use_actual_affix_and_enchantment_identity() {
@@ -30055,172 +30236,18 @@ index 0000000000..ab6dfece9d
 +            }
 +        }
 +    }
-+
-+    // Expected texture sizes come from the Java screens named in each case; the panel is the
-+    // bounding box of the Horizon-only controls beyond the texture, padded by SIDE_PANEL_PAD.
-+    #[test]
-+    fn wide_mod_menu_side_panels_match_java_textures_and_controls() {
-+        use crate::game::mod_menus::screen_background::{SidePanel, draw, sprite_name};
-+        let cases = [
-+            // AugmentingScreen: blit 176x222 of the 256x307 sheet.
-+            (
-+                "apotheosis:augmenting",
-+                [176.0, 222.0],
-+                [180.0, 16.0, 174.0, 111.0],
-+            ),
-+            // EnchLibraryScreen: imageHeight 230.
-+            (
-+                "apothic_enchanting:library",
-+                [176.0, 230.0],
-+                [180.0, 16.0, 174.0, 111.0],
-+            ),
-+            // WorkbenchScreen: the whole 256x256 sheet.
-+            (
-+                "chipped:workbench",
-+                [256.0, 256.0],
-+                [256.0, 16.0, 98.0, 131.0],
-+            ),
-+            // InscriptionTableScreen: 256x166 of the sheet.
-+            (
-+                "irons_spellbooks:inscription_table_menu",
-+                [256.0, 166.0],
-+                [256.0, 16.0, 98.0, 111.0],
-+            ),
-+            // ScrollForgeScreen: 218x166 of the sheet.
-+            (
-+                "irons_spellbooks:scroll_forge_menu",
-+                [218.0, 166.0],
-+                [218.0, 16.0, 136.0, 111.0],
-+            ),
-+            // NoticeBoardScreen: 176x166 sheet region.
-+            (
-+                "supplementaries:notice_board",
-+                [176.0, 166.0],
-+                [180.0, 16.0, 174.0, 210.0],
-+            ),
-+        ];
-+        let origin = (10.0, 20.0);
-+        for (id, [texture_w, texture_h], expected) in cases {
-+            let variant = Variant::from_id(id).unwrap();
-+            let state = State::open(id, &extra_for(variant)).unwrap().unwrap();
-+            let (menu_w, menu_h) = variant.size();
-+            let side = state.side_panel().unwrap();
-+            assert_eq!(side, expected, "{id}");
-+            assert!(side[0] >= texture_w, "{id} panel overlaps the texture");
-+            assert!(side[0] + side[2] <= menu_w && side[1] + side[3] <= menu_h, "{id}");
-+
-+            let mut controls: Vec<[f32; 4]> = (0..state.buttons().len())
-+                .map(|idx| state.button_rect(idx))
-+                .collect();
-+            if state.buttons().iter().any(|(action, _)| *action == "cprev") {
-+                controls.extend((0..6).map(State::candidate_rect));
-+            }
-+            controls.extend(variant.side_text_regions().iter().copied());
-+            let beyond: Vec<[f32; 4]> = controls
-+                .into_iter()
-+                .filter(|[x, _, w, _]| x + w > texture_w)
-+                .collect();
-+            for [x, y, w, h] in &beyond {
-+                assert!(
-+                    x.max(texture_w) >= side[0]
-+                        && *y >= side[1]
-+                        && x + w <= side[0] + side[2]
-+                        && y + h <= side[1] + side[3],
-+                    "{id} control outside the panel"
-+                );
-+            }
-+            let left = beyond.iter().map(|r| r[0].max(texture_w)).fold(f32::MAX, f32::min);
-+            let top = beyond.iter().map(|r| r[1]).fold(f32::MAX, f32::min);
-+            let right = beyond.iter().map(|r| r[0] + r[2]).fold(0.0, f32::max);
-+            let bottom = beyond.iter().map(|r| r[1] + r[3]).fold(0.0, f32::max);
-+            assert_eq!(side[1], top - SIDE_PANEL_PAD, "{id} empty strip above");
-+            assert_eq!(side[1] + side[3], bottom + SIDE_PANEL_PAD, "{id} empty strip below");
-+            assert_eq!(side[0] + side[2], right + SIDE_PANEL_PAD, "{id} empty strip right");
-+            assert_eq!(side[0], (left - SIDE_PANEL_PAD).max(texture_w), "{id} empty strip left");
-+
-+            let mut atlas =
-+                HudAtlas::build(std::path::Path::new("/nonexistent/horizon-test-assets")).unwrap();
-+            let sprite = atlas.sprites["horizon/map0"];
-+            atlas.sprites.insert(sprite_name(id).unwrap().into(), sprite);
-+            let mut batch = HudBatch::new([1280, 720]);
-+            assert!(draw(
-+                &mut batch,
-+                &atlas,
-+                origin,
-+                (menu_w, menu_h),
-+                id,
-+                SidePanel::Rect(side),
-+                Vec::<(f32, f32)>::new,
-+            ));
-+            let mut reference = HudBatch::new([1280, 720]);
-+            recessed_panel(
-+                &mut reference,
-+                &atlas,
-+                [origin.0 + side[0], origin.1 + side[1], side[2], side[3]],
-+                0xffc6c6c6,
-+            );
-+            assert_eq!(batch.vertices.len(), 6 + reference.vertices.len(), "{id}");
-+            assert_eq!(batch.vertices[0].pos, [origin.0, origin.1], "{id}");
-+            assert_eq!(
-+                batch.vertices[2].pos,
-+                [origin.0 + texture_w, origin.1 + texture_h],
-+                "{id}"
-+            );
-+            let drawn: Vec<[f32; 2]> = batch.vertices[6..].iter().map(|v| v.pos).collect();
-+            let wanted: Vec<[f32; 2]> = reference.vertices.iter().map(|v| v.pos).collect();
-+            assert_eq!(drawn, wanted, "{id}");
-+        }
-+    }
-+
-+    // AdventureContainerScreen, GemCaseScreen and EnchLibraryScreen override renderLabels
-+    // with an empty body, so Java draws neither the title nor the "Inventory" label there.
-+    #[test]
-+    fn adventure_menu_labels_follow_java_empty_render_labels() {
-+        for id in [
-+            "apotheosis:augmenting",
-+            "apotheosis:gem_cutting",
-+            "apotheosis:salvage",
-+            "apotheosis:gem_case",
-+            "apothic_enchanting:library",
-+        ] {
-+            let variant = Variant::from_id(id).unwrap();
-+            assert_eq!(variant.title_color(), None, "{id}");
-+            assert_eq!(variant.inventory_label_color(), None, "{id}");
-+        }
-+        // WorkbenchScreen.renderLabels uses 0x404040; the other screens keep the vanilla colour.
-+        for id in [
-+            "chipped:workbench",
-+            "irons_spellbooks:inscription_table_menu",
-+            "irons_spellbooks:scroll_forge_menu",
-+            "supplementaries:notice_board",
-+        ] {
-+            let variant = Variant::from_id(id).unwrap();
-+            assert_eq!(variant.title_color(), Some(0xff404040), "{id}");
-+            assert_eq!(variant.inventory_label_color(), Some(0xff404040), "{id}");
-+        }
-+    }
 +}
 diff --git a/crates/horizon-client/src/game/mod_menus/screen_background.rs b/crates/horizon-client/src/game/mod_menus/screen_background.rs
 new file mode 100644
-index 0000000000..4cacb0d33a
+index 0000000000..7ad05c03b6
 --- /dev/null
 +++ b/crates/horizon-client/src/game/mod_menus/screen_background.rs
-@@ -0,0 +1,462 @@
+@@ -0,0 +1,446 @@
 +//! Shared backdrops for generic mod menu renderers.
 +
 +use horizon_client::hud::{HudAtlas, HudBatch};
 +
 +use super::ae2_machines::{recessed_panel, slot_frame};
-+
-+/// What to draw beside the Java texture when the menu is wider than the texture.
-+#[derive(Clone, Copy, Debug, PartialEq)]
-+pub(super) enum SidePanel {
-+    /// Everything between the texture edge and the menu edge.
-+    Remainder,
-+    /// A panel at this menu-relative rectangle, sized to the Horizon-only controls.
-+    Rect([f32; 4]),
-+    Hidden,
-+}
 +
 +#[derive(Clone, Copy, Debug, PartialEq)]
 +struct Background {
@@ -30333,22 +30360,12 @@ index 0000000000..4cacb0d33a
 +    })
 +}
 +
-+pub(super) fn texture_width(id: &str) -> Option<f32> {
-+    background(id).map(|background| background.source[2])
-+}
-+
-+#[cfg(test)]
-+pub(super) fn sprite_name(id: &str) -> Option<&'static str> {
-+    background(id).map(|background| background.sprite)
-+}
-+
 +pub(super) fn draw<I: IntoIterator<Item = (f32, f32)>>(
 +    batch: &mut HudBatch,
 +    atlas: &HudAtlas,
 +    origin @ (ox, oy): (f32, f32),
 +    (w, h): (f32, f32),
 +    id: &str,
-+    side: SidePanel,
 +    slots: impl FnOnce() -> I,
 +) -> bool {
 +    let background = background(id);
@@ -30356,18 +30373,31 @@ index 0000000000..4cacb0d33a
 +        return false;
 +    }
 +
++    let (w, h) = match background {
++        Some(background)
++            if matches!(
++                id,
++                "apotheosis:augmenting"
++                    | "apothic_enchanting:library"
++                    | "chipped:workbench"
++                    | "irons_spellbooks:inscription_table_menu"
++                    | "irons_spellbooks:scroll_forge_menu"
++                    | "supplementaries:notice_board"
++            ) =>
++        {
++            // The magic/tech renderer already frames its controls at their own bounds.
++            let [_, _, width, height] = background.source;
++            (width, height)
++        }
++        _ => (w, h),
++    };
 +    let textured = background.filter(|background| background.blit(batch, atlas, origin));
 +    match textured {
 +        Some(background) => {
 +            let [_, _, width, _] = background.source;
-+            // Keep the Horizon-only controls beside the Java panel.
-+            let panel = match side {
-+                SidePanel::Remainder => (width < w).then_some([width, 0.0, w - width, h]),
-+                SidePanel::Rect(rect) => Some(rect),
-+                SidePanel::Hidden => None,
-+            };
-+            if let Some([x, y, panel_w, panel_h]) = panel {
-+                recessed_panel(batch, atlas, [ox + x, oy + y, panel_w, panel_h], 0xffc6c6c6);
++            if width < w {
++                // Keep the existing Horizon controls beside the Java panel.
++                recessed_panel(batch, atlas, [ox + width, oy, w - width, h], 0xffc6c6c6);
 +            }
 +        }
 +        None => recessed_panel(batch, atlas, [ox, oy, w, h], 0xffc6c6c6),
@@ -30623,15 +30653,7 @@ index 0000000000..4cacb0d33a
 +        let mut panel = HudBatch::new([1280, 720]);
 +        recessed_panel(&mut panel, &atlas, [10.0, 20.0, 176.0, 166.0], 0xffc6c6c6);
 +
-+        assert!(draw(
-+            &mut batch,
-+            &atlas,
-+            origin,
-+            menu.size(),
-+            id,
-+            SidePanel::Remainder,
-+            || slots,
-+        ));
++        assert!(draw(&mut batch, &atlas, origin, menu.size(), id, || slots));
 +        let frames = &batch.vertices[panel.vertices.len()..];
 +        let expected = (0..9)
 +            .map(|i| (8 + i * 18, 142))
@@ -30657,7 +30679,6 @@ index 0000000000..4cacb0d33a
 +            (10.0, 20.0),
 +            (176.0, 222.0),
 +            "apotheosis:augmenting",
-+            SidePanel::Remainder,
 +            || [(8.0, 140.0)],
 +        ));
 +        assert_eq!(batch.vertices.len(), 6);
