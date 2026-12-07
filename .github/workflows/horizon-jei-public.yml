@@ -1,0 +1,1039 @@
+name: Horizon JEI parallel lane
+# Parallel JEI candidates on the locked 128-mod stand. Mods are downloaded at run time,
+# third-party caches and inter-job evidence are authenticated-encrypted with STAND_CACHE_KEY,
+# and final results are encrypted. Nothing third-party is stored in this repository.
+# A run here never changes readiness.
+on:
+  push:
+    branches: ['ci/horizon-jei-*']
+permissions:
+  contents: read
+concurrency:
+  group: horizon-jei-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  CARGO_HOME: /home/runner/.cargo
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  HORIZON_NO_AUDIO: '1'
+  HORIZON_LAUNCHER_NO_SELF_UPDATE: '1'
+  HORIZON_RUST_PROFILE: fast-o1
+  RUSTC_PIN: '1.100.1'
+  HORIZON_TEST_CREATIVE_TABS: ${{ contains(github.ref_name, '-beta-creative-') && '1' || '0' }}
+jobs:
+  windows-beta:
+    if: ${{ github.repository == 'kwent-theking/marrow-fennel-orchard-8d600ba59b28534efccb' && !github.event.repository.private && contains(github.ref_name, '-beta-creative-') && !contains(github.ref_name, '-parity') && !contains(github.ref_name, '-linux-') }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kwent-theking/horizon
+          ref: dadcba5bd1b839a942b01b864ef157eb5c7070ca
+          path: horizon
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: ${{ env.RUSTC_PIN }}
+        env:
+          CARGO_HOME: ${{ runner.temp }}/cargo-home
+      - name: Build the Windows beta and check creative and menu behavior
+        working-directory: horizon
+        shell: bash
+        env:
+          CARGO_HOME: ${{ runner.temp }}/cargo-home
+        run: |
+          set -euo pipefail
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          log="$temp/windows-beta.log"
+          git apply --check ../horizon-jei-rust.patch
+          git apply ../horizon-jei-rust.patch
+          cargo test --locked -p horizon-client --lib creative::tests:: >"$log" 2>&1
+          python -I -S ../jei-cache.py check-cargo-tests --log "$log" --min-passed 4
+          for test in selecting_creative_tabs_does_not_drop_the_carried_stack_on_release \
+                      unsupported_menu_does_not_fall_back_to_a_chest; do
+            log="$temp/windows-$test.log"
+            cargo test --locked -p horizon-client --bin horizon-client "$test" >"$log" 2>&1
+            python -I -S ../jei-cache.py check-cargo-tests --log "$log" --min-passed 1
+          done
+          export HORIZON_VERSION="ci-${GITHUB_SHA:0:12}"
+          cargo build --locked --profile fast -p horizon-client --bin horizon-client --bin horizon-probe \
+            >"$temp/windows-build-client.log" 2>&1
+          cargo build --locked --profile fast -p horizon-prepare --bin horizon-prepare \
+            >"$temp/windows-build-prepare.log" 2>&1
+      - name: Verify Windows beta ZIP contents
+        working-directory: horizon
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'horizon-beta-windows'
+          $archive = Join-Path $env:RUNNER_TEMP 'horizon-beta-windows.zip'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          foreach ($name in 'horizon-client.exe', 'horizon-probe.exe', 'horizon-prepare.exe') {
+            Copy-Item -LiteralPath "target/fast/$name" -Destination $stage
+          }
+          foreach ($name in 'PLAY-TEST.bat', 'friend-bugreport.ps1', 'README-TESTER.txt') {
+            Copy-Item -LiteralPath "crates/horizon-client/packaging/beta/$name" -Destination $stage
+          }
+          Copy-Item -LiteralPath 'research-lock.json' -Destination $stage
+          $parityParent = 'mods/horizon/src/test/java/dev/horizonlab'
+          $dest = Join-Path $stage $parityParent
+          New-Item -ItemType Directory -Path $dest -Force | Out-Null
+          Copy-Item -LiteralPath "$parityParent/parity" -Destination $dest -Recurse
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive
+          $zip = [IO.Compression.ZipFile]::OpenRead($archive)
+          try {
+            $entries = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
+            foreach ($name in 'horizon-client.exe', 'horizon-prepare.exe', 'PLAY-TEST.bat', 'research-lock.json',
+                "$parityParent/parity/VanillaCreativeTabsExporter.java") {
+              if ($entries -cnotcontains $name) { throw "Missing beta entry $name" }
+            }
+            if ($entries -match '(^|/)\.local/|(^|/)assets/|\.jar$') { throw 'Game data in beta ZIP' }
+            Write-Output "Verified Windows beta ZIP with $($zip.Entries.Count) entries"
+          } finally {
+            $zip.Dispose()
+          }
+      - name: Encrypt Windows beta and diagnostics
+        if: ${{ always() }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $output = Join-Path $env:RUNNER_TEMP 'windows-sealed'
+          New-Item -ItemType Directory -Path $output | Out-Null
+          $cert = Join-Path $env:RUNNER_TEMP 'beta-recipient.pem'
+          @'
+          -----BEGIN CERTIFICATE-----
+          MIIEFzCCAn+gAwIBAgIUWkAYY06KJXkGzbncuY1Khsb1BrgwDQYJKoZIhvcNAQEL
+          BQAwGzEZMBcGA1UEAwwQaG9yaXpvbi1zdGFuZC1jaTAeFw0yNjExMjYyMzQ4MjZa
+          Fw0yNzAxMjUyMzQ4MjZaMBsxGTAXBgNVBAMMEGhvcml6b24tc3RhbmQtY2kwggGi
+          MA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQC22uLyM+PVeHXkQXlQlnnMQKSj
+          5sPAJD6PSOjcx0ETPYwLl+hDUKYQ6vl3PQInKi4usZFs0SKXQq67i4uC2TZ+VP2u
+          NsFUe5B2894HA5EcGVts/XvFNblMniQuWgsf+dohjcdzDU6EiVfk4NONlH1dG73V
+          swmkRXrwNMvq/LaQdQT26bj0hWuBNGEmA8UdhVmZnz4vu9jA/T5+n5gmfpEfby2U
+          2zeGpBXL3XSsAxNJMN7oQZvflLyLJGhx/Lna5aVEoP2rrSg4eMZ4AJkRiBMTqsYo
+          E3DgHIKDGCHgeGojdC2qnTswQtpjvLItOm0u3dYmsrq4hmvmixktKIPzvl4eQGTy
+          MWgrzNY/PrdP0VKiHZ2sH2kraaymf9h5qVjGeDGbES7TH7bU2k4ulhQUQrJIaJup
+          VgA0lsmNDuJKeNzkYnkpYgvYGBurI1SbYCnelrrptowrfPcKq0dpJVh4J2dI82Ge
+          Vb0DK9BxtjJgz7axbh9Tom7dCWLhL3cnOsQEQGMCAwEAAaNTMFEwHQYDVR0OBBYE
+          FLYlLEl/aBSmAf1mUzotY2bKwYMpMB8GA1UdIwQYMBaAFLYlLEl/aBSmAf1mUzot
+          Y2bKwYMpMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAHZYlUI3
+          Z1KFuy+cVl/C+gh8jsJcsmuc+pqh2RAyRMqKAnzQcH5AInMFnP15yegMvp/YOFZz
+          MDDWxARBm/z3PE1CJJwuop5pXfckbxLAAfEtXYDzQnGM8fhEDuxlFxEIqKlo4xwR
+          fFsPqWYT5PsbCx0gL6YVAI6pXQdTwqG+tIXGImY3l1jXJsaT+S2CUrm9liO+1HKd
+          n42SJjUgZJHgOZ5UJno7pGOZdG3FbMEckPE9O6XQgPYu0uiVcNIAxeo5kwyIlreQ
+          tuLY4BbGSZ5kxGCKx28JapjK/C0+ZcTAkgmuRdT/+H7jeuI3//UdhYuMcVMGkcRF
+          Ws/TixwCb3200lwDbesC4kIdydpakZGfHC3rhHdRMaQXMYAXIEPPqf1p0r7lDpv5
+          cISlAgXvbTufb4tjQFYVV1fzKuL2X+ny0H3I0FMrUkstxtiGlxwqJmR2dRGWSexk
+          hoJ9zwBTc3ofi7p8Nzsdz18L+OF9Cq8L0bU780Y6DC6v2mTDjokc1UykOg==
+          -----END CERTIFICATE-----
+          '@ | Set-Content -LiteralPath $cert -Encoding ascii
+          $openssl = Get-Command openssl.exe -ErrorAction SilentlyContinue
+          $opensslPath = if ($openssl) { $openssl.Source } else { Join-Path $env:ProgramFiles 'Git/usr/bin/openssl.exe' }
+          $files = Get-ChildItem -LiteralPath $env:RUNNER_TEMP -File | Where-Object {
+            $_.Name -eq 'horizon-beta-windows.zip' -or $_.Name -like 'windows-*.log'
+          }
+          foreach ($file in $files) {
+            $encrypted = Join-Path $output ($file.Name + '.der')
+            & $opensslPath cms -encrypt -aes-256-gcm -binary -in $file.FullName -outform DER -out $encrypted $cert
+            if ($LASTEXITCODE -ne 0) { throw 'Could not encrypt beta output' }
+          }
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: horizon-windows-beta-encrypted
+          path: ${{ runner.temp }}/windows-sealed/*.der
+          retention-days: 7
+          if-no-files-found: ignore
+
+  probe-cache:
+    if: ${{ github.repository == 'kwent-theking/marrow-fennel-orchard-8d600ba59b28534efccb' && !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.decide.outputs.mode }}
+      parity: ${{ steps.hashes.outputs.parity }}
+      java_profile: ${{ steps.hashes.outputs.java_profile }}
+      rust_base: ${{ steps.hashes.outputs.rust_base }}
+      java: ${{ steps.hashes.outputs.java }}
+      states: ${{ steps.hashes.outputs.states }}
+      world: ${{ steps.hashes.outputs.world }}
+      neoforge: ${{ steps.hashes.outputs.neoforge }}
+      res: ${{ steps.hashes.outputs.res }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kwent-theking/horizon
+          ref: dadcba5bd1b839a942b01b864ef157eb5c7070ca
+          path: horizon
+          persist-credentials: false
+      - name: Compute deterministic cache keys
+        id: hashes
+        run: |
+          set -euo pipefail
+          parity=false
+          force_cold=false
+          case "$GITHUB_REF_NAME" in
+            *-parity|*-parity-*)
+              parity=true
+              force_cold=true
+              ;;
+            *-cold|*-cold-*)
+              force_cold=true
+              ;;
+          esac
+          if [ "$parity" = "true" ]; then
+            java_profile=parity-2core-5200m
+          else
+            java_profile=public-4core-6g
+          fi
+          rust_base=$(python3 -B jei-cache.py hash-rust-base --horizon-dir horizon \
+            --rustc "$RUSTC_PIN" --profile-mode "$HORIZON_RUST_PROFILE")
+          git -C horizon apply --check ../horizon-jei-rust.patch
+          git -C horizon apply ../horizon-jei-rust.patch
+          java_hash=$(python3 -B jei-cache.py hash-java-inputs --stand-dir . --horizon-dir horizon \
+            --profile "$java_profile")
+          states_hash=$(python3 -B jei-cache.py hash-states-inputs --stand-dir . --horizon-dir horizon)
+          world_hash=$(python3 -B jei-cache.py hash-world-inputs --stand-dir .)
+          neoforge_hash=$(python3 -B jei-cache.py hash-neoforge-inputs --stand-dir . --horizon-dir horizon)
+          res_hash=$(python3 -B jei-cache.py hash-res-inputs --stand-dir . --horizon-dir horizon)
+          {
+            echo "parity=$parity"
+            echo "force_cold=$force_cold"
+            echo "java_profile=$java_profile"
+            echo "rust_base=$rust_base"
+            echo "java=$java_hash"
+            echo "states=$states_hash"
+            echo "world=$world_hash"
+            echo "neoforge=$neoforge_hash"
+            echo "res=$res_hash"
+          } >> "$GITHUB_OUTPUT"
+      - name: Check encrypted Java reference cache availability
+        id: java_lookup
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/enc-cache/java-sidebar.hjc
+          key: enc-java-v1-${{ steps.hashes.outputs.java }}
+          lookup-only: true
+      - name: Decide fast warm vs parallel cold mode
+        id: decide
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.hashes.outputs.force_cold }}" != "true" ] && [ "${{ steps.java_lookup.outputs.cache-hit }}" = "true" ]; then
+            mode=warm
+          else
+            mode=cold
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "probe-cache: mode=$mode parity=${{ steps.hashes.outputs.parity }} java_hit=${{ steps.java_lookup.outputs.cache-hit }}"
+
+  stand-warm:
+    needs: [probe-cache]
+    if: ${{ github.repository == 'kwent-theking/marrow-fennel-orchard-8d600ba59b28534efccb' && !github.event.repository.private && needs.probe-cache.outputs.mode == 'warm' }}
+    runs-on: ubuntu-latest
+    environment: stand
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kwent-theking/horizon
+          ref: dadcba5bd1b839a942b01b864ef157eb5c7070ca
+          path: horizon
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: ${{ env.RUSTC_PIN }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            21
+      - name: Install the CI display drivers
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y -qq xvfb xauth xdotool imagemagick python3-pil zstd \
+            libasound2-dev libudev-dev mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libglx-mesa0 \
+            libopenal1 libxrandr2 libxi6 libxkbcommon-x11-0 libx11-xcb1 libxcursor1
+      - name: Normalize base Horizon mtimes before cache restore
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out-plain/rust" "$RUNNER_TEMP/out-plain/java/sidebar" \
+            "$RUNNER_TEMP/jei-game" "$RUNNER_TEMP/manifests" "$RUNNER_TEMP/enc-cache"
+          python3 -B jei-cache.py write-cargo-config --mode "$HORIZON_RUST_PROFILE" --out "$RUNNER_TEMP/cargo-profile.toml"
+          python3 -B jei-cache.py normalize-mtimes --repo horizon
+      - name: Restore base Rust cache (restore-only)
+        id: rustbase
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /home/runner/.cargo/registry
+            /home/runner/.cargo/git
+            horizon/target
+          key: rust-base-v1-${{ runner.os }}-${{ env.RUSTC_PIN }}-${{ needs.probe-cache.outputs.rust_base }}
+      - name: Restore encrypted Java reference cache (restore-only)
+        id: java_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/enc-cache/java-sidebar.hjc
+          key: enc-java-v1-${{ needs.probe-cache.outputs.java }}
+      - name: Restore encrypted server states cache (restore-only)
+        id: states_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/enc-cache/server-states.hjc
+          key: enc-states-v1-${{ needs.probe-cache.outputs.states }}
+      - name: Restore encrypted seed world cache (restore-only)
+        id: world_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/enc-cache/seed-world.hjc
+          key: enc-world-v1-${{ needs.probe-cache.outputs.world }}
+      - name: Restore encrypted NeoForge server libraries cache (restore-only)
+        id: nf_server_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/enc-cache/nf-server.hjc
+          key: enc-nf-server-v1-${{ needs.probe-cache.outputs.neoforge }}
+      - name: Restore encrypted Horizon resources cache (restore-only)
+        id: res_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/enc-cache/horizon-res.hjc
+          key: enc-res-v1-${{ needs.probe-cache.outputs.res }}
+      - name: Apply candidate patch and write expected manifests
+        run: |
+          set -euo pipefail
+          git -C horizon apply --check ../horizon-jei-rust.patch
+          git -C horizon apply ../horizon-jei-rust.patch
+          python3 -B jei-cache.py touch-patched --repo horizon --target horizon/target
+          python3 -B jei-cache.py hash-java-inputs --stand-dir . --horizon-dir horizon \
+            --profile "${{ needs.probe-cache.outputs.java_profile }}" \
+            --out-manifest "$RUNNER_TEMP/manifests/java.json" >/dev/null
+          python3 -B jei-cache.py hash-states-inputs --stand-dir . --horizon-dir horizon \
+            --out-manifest "$RUNNER_TEMP/manifests/states.json" >/dev/null
+          python3 -B jei-cache.py hash-world-inputs --stand-dir . \
+            --out-manifest "$RUNNER_TEMP/manifests/world.json" >/dev/null
+          python3 -B jei-cache.py hash-neoforge-inputs --stand-dir . --horizon-dir horizon \
+            --out-manifest "$RUNNER_TEMP/manifests/neoforge.json" >/dev/null
+          python3 -B jei-cache.py hash-res-inputs --stand-dir . --horizon-dir horizon \
+            --out-manifest "$RUNNER_TEMP/manifests/res.json" >/dev/null
+      - name: Decrypt and verify cached stand bundles in parallel
+        env:
+          STAND_CACHE_KEY: ${{ secrets.STAND_CACHE_KEY }}
+        run: |
+          set -euo pipefail
+          pids=()
+          if [ -f "$RUNNER_TEMP/enc-cache/java-sidebar.hjc" ]; then
+            python3 -B jei-cache.py unpack-enc --purpose java-sidebar \
+              --in "$RUNNER_TEMP/enc-cache/java-sidebar.hjc" \
+              --dest "$RUNNER_TEMP/out-plain/java/sidebar" \
+              --expected-manifest "$RUNNER_TEMP/manifests/java.json" \
+              --manifest-relpath java-inputs-manifest.json &
+            pids+=($!)
+          fi
+          if [ -f "$RUNNER_TEMP/enc-cache/server-states.hjc" ]; then
+            python3 -B jei-cache.py unpack-enc --purpose server-states \
+              --in "$RUNNER_TEMP/enc-cache/server-states.hjc" \
+              --dest "$RUNNER_TEMP/jei-states-cache" \
+              --expected-manifest "$RUNNER_TEMP/manifests/states.json" \
+              --manifest-relpath states-inputs-manifest.json &
+            pids+=($!)
+          fi
+          if [ -f "$RUNNER_TEMP/enc-cache/seed-world.hjc" ]; then
+            python3 -B jei-cache.py unpack-enc --purpose seed-world \
+              --in "$RUNNER_TEMP/enc-cache/seed-world.hjc" \
+              --dest "$RUNNER_TEMP/jei-seed-bundle" \
+              --expected-manifest "$RUNNER_TEMP/manifests/world.json" \
+              --manifest-relpath world-inputs-manifest.json &
+            pids+=($!)
+          fi
+          if [ -f "$RUNNER_TEMP/enc-cache/nf-server.hjc" ]; then
+            python3 -B jei-cache.py unpack-enc --purpose neoforge-server \
+              --in "$RUNNER_TEMP/enc-cache/nf-server.hjc" \
+              --dest "$RUNNER_TEMP/jei-world/server" \
+              --expected-manifest "$RUNNER_TEMP/manifests/neoforge.json" \
+              --manifest-relpath neoforge-server-manifest.json &
+            pids+=($!)
+          fi
+          if [ -f "$RUNNER_TEMP/enc-cache/horizon-res.hjc" ]; then
+            python3 -B jei-cache.py unpack-enc --purpose horizon-res \
+              --in "$RUNNER_TEMP/enc-cache/horizon-res.hjc" \
+              --dest "$GITHUB_WORKSPACE/horizon/.local/horizon-client" \
+              --expected-manifest "$RUNNER_TEMP/manifests/res.json" \
+              --manifest-relpath res-inputs-manifest.json &
+            pids+=($!)
+          fi
+          for pid in "${pids[@]}"; do
+            wait "$pid"
+          done
+          if [ -f "$RUNNER_TEMP/jei-seed-bundle/world/level.dat" ]; then
+            mkdir -p "$RUNNER_TEMP/jei-world/server"
+            cp -a "$RUNNER_TEMP/jei-seed-bundle/world" "$RUNNER_TEMP/jei-world/server/world"
+          fi
+      - name: Build the client and fixture tools (zero secrets)
+        working-directory: horizon
+        run: |
+          set -euo pipefail
+          export CARGO_BUILD_JOBS="$(nproc)"
+          mkdir -p "$RUNNER_TEMP/out-plain/rust"
+          cargo test --locked -p horizon-client --lib jei:: -- --nocapture \
+            >"$RUNNER_TEMP/out-plain/rust/unit-tests.log" 2>&1
+          python3 -B ../jei-cache.py check-cargo-tests \
+            --log "$RUNNER_TEMP/out-plain/rust/unit-tests.log" --min-passed 50
+          cargo build --locked --profile fast --config "$RUNNER_TEMP/cargo-profile.toml" \
+            -p horizon-client --bin horizon-client --bin horizon-ctl
+          cargo build --locked --profile fast --config "$RUNNER_TEMP/cargo-profile.toml" \
+            -p horizon-prepare -p horizon-port-pack
+      - name: Prepare Horizon resources (cold fallback)
+        if: ${{ steps.res_cache.outputs.cache-hit != 'true' }}
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_25_X64" PATH="$JAVA_HOME_25_X64/bin:$PATH"
+          {
+            python3 -B jei-rust-resources.py horizon "$RUNNER_TEMP/minecraft-263" "$RUNNER_TEMP/server-263.jar"
+            horizon/target/fast/horizon-prepare --prepare --root "$GITHUB_WORKSPACE/horizon" \
+              --minecraft-dir "$RUNNER_TEMP/minecraft-263" --server-jar "$RUNNER_TEMP/server-263.jar"
+          } >"$RUNNER_TEMP/out-plain/rust-prepare.log" 2>&1
+      - name: Verify the locked modpack and install NeoForge
+        timeout-minutes: 15
+        env:
+          LOGINBYPASS_JAR_B64: ${{ secrets.LOGINBYPASS_JAR_B64 }}
+          MODSYNC_SENDER_JAR_B64: ${{ secrets.MODSYNC_SENDER_JAR_B64 }}
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          server="$RUNNER_TEMP/jei-world/server"
+          python3 -B stand128.py provision "$server" >"$RUNNER_TEMP/out-plain/provision.log" 2>&1
+          unset LOGINBYPASS_JAR_B64 MODSYNC_SENDER_JAR_B64
+          if [ ! -f "$server/libraries/net/neoforged/neoforge/21.1.265/unix_args.txt" ]; then
+            (cd "$server" && java -jar installer.jar --installServer) \
+              >"$RUNNER_TEMP/out-plain/install-server.log" 2>&1
+          fi
+          grep -Fx 'Verified 128/128 JARs by size and SHA-256' "$RUNNER_TEMP/out-plain/provision.log"
+      - name: Prepare Create and Laser Drill content
+        run: |
+          set -euo pipefail
+          pack="$RUNNER_TEMP/horizon-pack"
+          port="$RUNNER_TEMP/horizon-port"
+          game="$RUNNER_TEMP/jei-game"
+          mods="$RUNNER_TEMP/jei-world/server/mods"
+          pp="$GITHUB_WORKSPACE/horizon/target/fast/horizon-port-pack"
+          mkdir -p "$pack/mods" "$game/horizon-mods"
+          cp "$mods"/create-1.21.1-*.jar "$mods"/industrialforegoing-*.jar "$mods"/FarmersDelight-1.21.1-*.jar "$pack/mods/"
+          {
+            "$pp" import "$pack" "$port"
+            "$pp" inventory "$port"
+            "$pp" fetch "$port" --from "$pack/mods" create industrialforegoing farmersdelight
+            "$pp" carry "$port" --resources "$GITHUB_WORKSPACE/horizon/.local/horizon-client/26.3" create industrialforegoing farmersdelight
+            for id in create industrialforegoing farmersdelight; do
+              cp -r "$port/mods/$id/carry" "$game/horizon-mods/$id"
+              test -f "$game/horizon-mods/$id/horizon-mod.toml"
+              echo "mod.$id:true" >> "$game/horizon-mods.txt"
+            done
+          } >"$RUNNER_TEMP/out-plain/port.log" 2>&1
+      - name: Restore the verified Java reference
+        env:
+          JEI_GOLDEN: ${{ secrets.JEI_RUST_GOLDEN_47658793728 }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object pack.lock.json)" = 8447993e1cae5ecdeccc7dd7d182ccda7f3b90e6
+          python3 -I -S - "$RUNNER_TEMP/out-plain/java" <<'PY'
+          import base64, hashlib, json, lzma, os, sys
+          from pathlib import Path
+          packed = os.environ["JEI_GOLDEN"].strip().encode()
+          assert hashlib.sha256(packed).hexdigest() == "593961f5f65b0d95284d1fcd15e26ce9cf80fa4112cb6aff6b5074f16cfefd99"
+          snapshot = json.loads(lzma.decompress(base64.b64decode(packed, validate=True)))
+          out = Path(sys.argv[1])
+          expected = ("craft.json", "assembly.json", "laser.json", "laser-after.json", "transfer.json", "summary.json")
+          assert set(snapshot) == set(expected)
+          assert all(snapshot["summary.json"][key] is True for key in
+                     ("crafting_transfer", "assembly_animation", "laser_rarity_paging"))
+          for name in expected:
+              (out / name).write_text(json.dumps(snapshot[name]), encoding="utf-8")
+          print("Verified Java reference from green run 47658793728")
+          PY
+      - name: Verify restored Java sidebar and recipe catalog (or run cold fallback)
+        timeout-minutes: 48
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/out-plain/java/sidebar"
+          if [ "${{ steps.java_cache.outputs.cache-hit }}" = "true" ]; then
+            test -f "$evidence/java-inputs-manifest.json"
+            echo "java_cache_hit=true"
+          else
+            echo "java_cache_hit=false"
+            export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
+            cpus="$(nproc)"
+            export HORIZON_JAVA_CPUS="$cpus"
+            python3 -B jei-probe.py prepare-existing horizon "$RUNNER_TEMP/jei-world" "$evidence" \
+              >"$evidence/prepare.log" 2>&1
+            seed_env=()
+            if [ -f "$RUNNER_TEMP/jei-seed-bundle/world/level.dat" ]; then
+              seed_env+=( "HORIZON_SEED_WORLD_DIR=$RUNNER_TEMP/jei-seed-bundle/world" )
+            fi
+            sudo systemd-run --scope --quiet -p MemoryMax=80% -p MemorySwapMax=7G -p OOMPolicy=continue \
+                runuser -u "$(id -un)" -- env "PATH=$PATH" "JAVA_HOME=$JAVA_HOME" \
+                "GITHUB_REPOSITORY=$GITHUB_REPOSITORY" "HORIZON_JEI_EXPORT_RECIPES=1" \
+                "HORIZON_JAVA_CPUS=$cpus" "${seed_env[@]}" \
+                xvfb-run -a -s '-screen 0 1440x900x24' python3 -B jei-probe.py observe-sidebar \
+                "$RUNNER_TEMP/jei-world" "$evidence" >"$evidence/driver.log" 2>&1
+          fi
+          python3 -I -S - "$evidence/summary.json" "$evidence/recipe-catalog-summary.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as file:
+              report = json.load(file)
+          for key in ("catalog_search", "catalog_paging", "catalog_bookmarks", "recipe_scene_reference",
+                      "recipe_draw_fidelity_reference"):
+              assert report[key] is True
+              print(f"java_{key}=true")
+          print(f"java_recipe_scene_reference_more={report.get('recipe_scene_reference_more')}")
+          with open(sys.argv[2], encoding="utf-8") as file:
+              catalog = json.load(file)
+          assert catalog["draw_budget_fair"] is True
+          for key in ("draw_unique_lists", "draw_references", "draw_bytes", "catalog_source_bytes",
+                      "slot_preview_to_draw_jei_2f"):
+              print(f"java_{key}={catalog[key]}")
+          live = catalog.get("live_lookup", {})
+          for key in ("live_keys", "static_keys", "live_seconds", "stop", "lookup_time_recipes", "lookup_time_keys"):
+              print(f"java_{key}={live.get(key)}")
+          PY
+      - name: Compare the Rust screens, sidebar and recipe transfers
+        timeout-minutes: 30
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          WGPU_BACKEND: vulkan
+          LP_NUM_THREADS: '4'
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          mkdir -m 700 "$RUNNER_TEMP/jei-xdg"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/jei-xdg" XDG_DATA_HOME="$RUNNER_TEMP/jei-game/data"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/jei-game/config" HORIZON_LAUNCHER_HOME="$RUNNER_TEMP/jei-game/launcher"
+          if [ "${{ steps.java_cache.outputs.cache-hit }}" = "true" ]; then
+            export HORIZON_JAVA_CACHE_HIT=1
+          else
+            export HORIZON_JAVA_CACHE_HIT=0
+          fi
+          if [ -f "$RUNNER_TEMP/jei-seed-bundle/world/level.dat" ]; then
+            export HORIZON_SEED_WORLD_DIR="$RUNNER_TEMP/jei-seed-bundle/world"
+          fi
+          if [ -d "$RUNNER_TEMP/jei-states-cache" ]; then
+            export HORIZON_SERVER_STATES_CACHE_DIR="$RUNNER_TEMP/jei-states-cache"
+          fi
+          xvfb-run -a -s '-screen 0 1440x900x24' python3 -B jei-rust-check.py \
+             horizon "$RUNNER_TEMP/jei-world" "$RUNNER_TEMP/jei-game" "$RUNNER_TEMP/out-plain" \
+             >"$RUNNER_TEMP/out-plain/rust-driver.log" 2>&1
+          python3 -I -S - "$RUNNER_TEMP/out-plain/rust/summary.json" <<'PY'
+          import json, os, sys
+          with open(sys.argv[1], encoding='utf-8') as file:
+              report = json.load(file)
+          cases = ('crafting_transfer', 'assembly_animation', 'laser_rarity_paging',
+                   'catalog_search', 'catalog_paging', 'catalog_bookmarks', 'catalog_recipes_uses',
+                   'recipe_rendering', 'recipe_draw_2d', 'recipe_draw_table', 'recipe_scene_3d', 'recipe_scene_3d_more',
+                   'recipe_draw_scissor_gradient', 'recipe_draw_animated',
+                   'catalog_dynamic_lookups', 'catalog_crafting_transfer',
+                   'catalog_datapack_sync', 'furnace_recipe_transfer', 'pot_recipe_transfer')
+          if os.environ.get('HORIZON_TEST_CREATIVE_TABS') == '1':
+              cases += ('creative_mod_tabs',)
+          for key in cases:
+              print(f'{key}={str(report.get(key) is True).lower()}')
+          print(f"recipe_draw_2d_slot_preview={report.get('recipe_draw_2d_slot_preview')}")
+          for key in ("draw_unique_lists", "draw_references", "draw_bytes", "catalog_bytes"):
+              print(f"{key}={report[key]}")
+          print(f"catalog_dynamic_lookups_sampled={report.get('catalog_dynamic_lookups_sampled')}")
+          print(f"java_cache_hit={report.get('java_cache_hit')}")
+          print(f"server_states_cache_hit={report.get('server_states_cache_hit')}")
+          sys.exit(0 if all(report.get(key) is True for key in cases) else 1)
+          PY
+      - name: Encrypt diagnostics and comparison results
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+          cat >"$RUNNER_TEMP/jei-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEFzCCAn+gAwIBAgIUWkAYY06KJXkGzbncuY1Khsb1BrgwDQYJKoZIhvcNAQEL
+          BQAwGzEZMBcGA1UEAwwQaG9yaXpvbi1zdGFuZC1jaTAeFw0yNjExMjYyMzQ4MjZa
+          Fw0yNzAxMjUyMzQ4MjZaMBsxGTAXBgNVBAMMEGhvcml6b24tc3RhbmQtY2kwggGi
+          MA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQC22uLyM+PVeHXkQXlQlnnMQKSj
+          5sPAJD6PSOjcx0ETPYwLl+hDUKYQ6vl3PQInKi4usZFs0SKXQq67i4uC2TZ+VP2u
+          NsFUe5B2894HA5EcGVts/XvFNblMniQuWgsf+dohjcdzDU6EiVfk4NONlH1dG73V
+          swmkRXrwNMvq/LaQdQT26bj0hWuBNGEmA8UdhVmZnz4vu9jA/T5+n5gmfpEfby2U
+          2zeGpBXL3XSsAxNJMN7oQZvflLyLJGhx/Lna5aVEoP2rrSg4eMZ4AJkRiBMTqsYo
+          E3DgHIKDGCHgeGojdC2qnTswQtpjvLItOm0u3dYmsrq4hmvmixktKIPzvl4eQGTy
+          MWgrzNY/PrdP0VKiHZ2sH2kraaymf9h5qVjGeDGbES7TH7bU2k4ulhQUQrJIaJup
+          VgA0lsmNDuJKeNzkYnkpYgvYGBurI1SbYCnelrrptowrfPcKq0dpJVh4J2dI82Ge
+          Vb0DK9BxtjJgz7axbh9Tom7dCWLhL3cnOsQEQGMCAwEAAaNTMFEwHQYDVR0OBBYE
+          FLYlLEl/aBSmAf1mUzotY2bKwYMpMB8GA1UdIwQYMBaAFLYlLEl/aBSmAf1mUzot
+          Y2bKwYMpMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAHZYlUI3
+          Z1KFuy+cVl/C+gh8jsJcsmuc+pqh2RAyRMqKAnzQcH5AInMFnP15yegMvp/YOFZz
+          MDDWxARBm/z3PE1CJJwuop5pXfckbxLAAfEtXYDzQnGM8fhEDuxlFxEIqKlo4xwR
+          fFsPqWYT5PsbCx0gL6YVAI6pXQdTwqG+tIXGImY3l1jXJsaT+S2CUrm9liO+1HKd
+          n42SJjUgZJHgOZ5UJno7pGOZdG3FbMEckPE9O6XQgPYu0uiVcNIAxeo5kwyIlreQ
+          tuLY4BbGSZ5kxGCKx28JapjK/C0+ZcTAkgmuRdT/+H7jeuI3//UdhYuMcVMGkcRF
+          Ws/TixwCb3200lwDbesC4kIdydpakZGfHC3rhHdRMaQXMYAXIEPPqf1p0r7lDpv5
+          cISlAgXvbTufb4tjQFYVV1fzKuL2X+ny0H3I0FMrUkstxtiGlxwqJmR2dRGWSexk
+          hoJ9zwBTc3ofi7p8Nzsdz18L+OF9Cq8L0bU780Y6DC6v2mTDjokc1UykOg==
+          -----END CERTIFICATE-----
+          PEM
+          mkdir -p "$RUNNER_TEMP/out-plain" "$RUNNER_TEMP/out"
+          tar -czf "$RUNNER_TEMP/jei-proof.tgz" -C "$RUNNER_TEMP" out-plain
+          openssl cms -encrypt -aes-256-gcm -binary -in "$RUNNER_TEMP/jei-proof.tgz" \
+            -outform DER -out "$RUNNER_TEMP/out/stand.tgz.der" "$RUNNER_TEMP/jei-recipient.pem"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: stand-encrypted
+          path: ${{ runner.temp }}/out/stand.tgz.der
+          retention-days: 2
+          if-no-files-found: error
+
+  rust-build:
+    needs: [probe-cache]
+    if: ${{ github.repository == 'kwent-theking/marrow-fennel-orchard-8d600ba59b28534efccb' && !github.event.repository.private && needs.probe-cache.outputs.mode == 'cold' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kwent-theking/horizon
+          ref: dadcba5bd1b839a942b01b864ef157eb5c7070ca
+          path: horizon
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: ${{ env.RUSTC_PIN }}
+      - name: Install Rust build native libraries
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y -qq libasound2-dev libudev-dev
+      - name: Normalize base Horizon mtimes before cache restore
+        run: |
+          set -euo pipefail
+          python3 -B jei-cache.py write-cargo-config --mode "$HORIZON_RUST_PROFILE" --out "$RUNNER_TEMP/cargo-profile.toml"
+          python3 -B jei-cache.py normalize-mtimes --repo horizon
+      - name: Restore base Rust cache (restore-only)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /home/runner/.cargo/registry
+            /home/runner/.cargo/git
+            horizon/target
+          key: rust-base-v1-${{ runner.os }}-${{ env.RUSTC_PIN }}-${{ needs.probe-cache.outputs.rust_base }}
+      - name: Apply candidate patch, run JEI unit tests, and build binaries
+        working-directory: horizon
+        run: |
+          set -euo pipefail
+          git apply --check ../horizon-jei-rust.patch
+          git apply ../horizon-jei-rust.patch
+          python3 -B ../jei-cache.py touch-patched --repo . --target target
+          if [ "${{ needs.probe-cache.outputs.parity }}" = "true" ]; then
+            export CARGO_BUILD_JOBS=2
+          else
+            export CARGO_BUILD_JOBS="$(nproc)"
+          fi
+          mkdir -p "$RUNNER_TEMP/rust-bins"
+          cargo test --locked -p horizon-client --lib jei:: -- --nocapture \
+            >"$RUNNER_TEMP/rust-unit-tests.log" 2>&1
+          counts=$(python3 -B ../jei-cache.py check-cargo-tests \
+            --log "$RUNNER_TEMP/rust-unit-tests.log" --min-passed 50)
+          [[ "$counts" =~ ^cargo_jei_unit_tests_passed=([0-9]+)\ failed=([0-9]+)$ ]]
+          printf 'test result: ok. %s passed; %s failed;\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" \
+            >"$RUNNER_TEMP/rust-bins/unit-tests-receipt.log"
+          printf '%s\n' "$counts"
+          cargo build --locked --profile fast --config "$RUNNER_TEMP/cargo-profile.toml" \
+            -p horizon-client --bin horizon-client --bin horizon-ctl
+          cargo build --locked --profile fast --config "$RUNNER_TEMP/cargo-profile.toml" \
+            -p horizon-prepare -p horizon-port-pack
+          cp target/fast/horizon-client target/fast/horizon-ctl \
+            target/fast/horizon-prepare target/fast/horizon-port-pack "$RUNNER_TEMP/rust-bins/"
+          python3 -B ../jei-cache.py write-sha256 --dir "$RUNNER_TEMP/rust-bins" \
+            --files horizon-client horizon-ctl horizon-prepare horizon-port-pack unit-tests-receipt.log \
+            --out "$RUNNER_TEMP/rust-bins/sha256.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-bins
+          path: ${{ runner.temp }}/rust-bins
+          retention-days: 1
+          if-no-files-found: error
+      - name: Encrypt Rust unit test diagnostics
+        id: encrypt_rust_unit_tests
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+          if [ ! -f "$RUNNER_TEMP/rust-unit-tests.log" ]; then
+            exit 0
+          fi
+          cat >"$RUNNER_TEMP/jei-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEFzCCAn+gAwIBAgIUWkAYY06KJXkGzbncuY1Khsb1BrgwDQYJKoZIhvcNAQEL
+          BQAwGzEZMBcGA1UEAwwQaG9yaXpvbi1zdGFuZC1jaTAeFw0yNjExMjYyMzQ4MjZa
+          Fw0yNzAxMjUyMzQ4MjZaMBsxGTAXBgNVBAMMEGhvcml6b24tc3RhbmQtY2kwggGi
+          MA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQC22uLyM+PVeHXkQXlQlnnMQKSj
+          5sPAJD6PSOjcx0ETPYwLl+hDUKYQ6vl3PQInKi4usZFs0SKXQq67i4uC2TZ+VP2u
+          NsFUe5B2894HA5EcGVts/XvFNblMniQuWgsf+dohjcdzDU6EiVfk4NONlH1dG73V
+          swmkRXrwNMvq/LaQdQT26bj0hWuBNGEmA8UdhVmZnz4vu9jA/T5+n5gmfpEfby2U
+          2zeGpBXL3XSsAxNJMN7oQZvflLyLJGhx/Lna5aVEoP2rrSg4eMZ4AJkRiBMTqsYo
+          E3DgHIKDGCHgeGojdC2qnTswQtpjvLItOm0u3dYmsrq4hmvmixktKIPzvl4eQGTy
+          MWgrzNY/PrdP0VKiHZ2sH2kraaymf9h5qVjGeDGbES7TH7bU2k4ulhQUQrJIaJup
+          VgA0lsmNDuJKeNzkYnkpYgvYGBurI1SbYCnelrrptowrfPcKq0dpJVh4J2dI82Ge
+          Vb0DK9BxtjJgz7axbh9Tom7dCWLhL3cnOsQEQGMCAwEAAaNTMFEwHQYDVR0OBBYE
+          FLYlLEl/aBSmAf1mUzotY2bKwYMpMB8GA1UdIwQYMBaAFLYlLEl/aBSmAf1mUzot
+          Y2bKwYMpMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAHZYlUI3
+          Z1KFuy+cVl/C+gh8jsJcsmuc+pqh2RAyRMqKAnzQcH5AInMFnP15yegMvp/YOFZz
+          MDDWxARBm/z3PE1CJJwuop5pXfckbxLAAfEtXYDzQnGM8fhEDuxlFxEIqKlo4xwR
+          fFsPqWYT5PsbCx0gL6YVAI6pXQdTwqG+tIXGImY3l1jXJsaT+S2CUrm9liO+1HKd
+          n42SJjUgZJHgOZ5UJno7pGOZdG3FbMEckPE9O6XQgPYu0uiVcNIAxeo5kwyIlreQ
+          tuLY4BbGSZ5kxGCKx28JapjK/C0+ZcTAkgmuRdT/+H7jeuI3//UdhYuMcVMGkcRF
+          Ws/TixwCb3200lwDbesC4kIdydpakZGfHC3rhHdRMaQXMYAXIEPPqf1p0r7lDpv5
+          cISlAgXvbTufb4tjQFYVV1fzKuL2X+ny0H3I0FMrUkstxtiGlxwqJmR2dRGWSexk
+          hoJ9zwBTc3ofi7p8Nzsdz18L+OF9Cq8L0bU780Y6DC6v2mTDjokc1UykOg==
+          -----END CERTIFICATE-----
+          PEM
+          openssl cms -encrypt -aes-256-gcm -binary -in "$RUNNER_TEMP/rust-unit-tests.log" \
+            -outform DER -out "$RUNNER_TEMP/rust-unit-tests.log.der" "$RUNNER_TEMP/jei-recipient.pem"
+          echo "encrypted=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && steps.encrypt_rust_unit_tests.outputs.encrypted == 'true' }}
+        with:
+          name: rust-unit-tests-encrypted
+          path: ${{ runner.temp }}/rust-unit-tests.log.der
+          retention-days: 2
+          if-no-files-found: error
+
+  stand-compare:
+    needs: [probe-cache, rust-build]
+    permissions:
+      contents: read
+      actions: read
+    if: ${{ github.repository == 'kwent-theking/marrow-fennel-orchard-8d600ba59b28534efccb' && !github.event.repository.private && needs.probe-cache.outputs.mode == 'cold' }}
+    runs-on: ubuntu-latest
+    environment: stand
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kwent-theking/horizon
+          ref: dadcba5bd1b839a942b01b864ef157eb5c7070ca
+          path: horizon
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            21
+      - name: Install the CI display drivers
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y -qq xvfb xauth xdotool imagemagick python3-pil zstd \
+            libasound2-dev libudev-dev mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri libglx-mesa0 libopenal1 \
+            libxrandr2 libxi6 libxkbcommon-x11-0 libx11-xcb1 libxcursor1
+      - name: Download compiled Rust binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: rust-bins
+          path: ${{ runner.temp }}/rust-bins
+      - name: Download encrypted Java reference
+        uses: actions/download-artifact@v4
+        with:
+          name: java-ref-enc
+          path: ${{ runner.temp }}/java-art
+          run-id: 47714371052
+          github-token: ${{ github.token }}
+      - name: Restore encrypted server states cache (restore-only)
+        id: states_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/enc-cache/server-states.hjc
+          key: enc-states-v1-${{ needs.probe-cache.outputs.states }}
+      - name: Restore encrypted seed world cache (restore-only)
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/enc-cache/seed-world.hjc
+          key: enc-world-v1-${{ needs.probe-cache.outputs.world }}
+      - name: Restore encrypted NeoForge server libraries cache (restore-only)
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/enc-cache/nf-server.hjc
+          key: enc-nf-server-v1-${{ needs.probe-cache.outputs.neoforge }}
+      - name: Restore encrypted Horizon resources cache (restore-only)
+        id: res_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/enc-cache/horizon-res.hjc
+          key: enc-res-v1-${{ needs.probe-cache.outputs.res }}
+      - name: Apply candidate patch, verify Rust binaries, and write expected manifests
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/out-plain/rust" "$RUNNER_TEMP/out-plain/java/sidebar" \
+            "$RUNNER_TEMP/jei-game" "$RUNNER_TEMP/manifests" horizon/target/fast
+          git -C horizon apply --check ../horizon-jei-rust.patch
+          git -C horizon apply ../horizon-jei-rust.patch
+          python3 -B jei-cache.py verify-sha256 --dir "$RUNNER_TEMP/rust-bins" \
+            --manifest "$RUNNER_TEMP/rust-bins/sha256.json"
+          cp "$RUNNER_TEMP/rust-bins/horizon-client" "$RUNNER_TEMP/rust-bins/horizon-ctl" \
+            "$RUNNER_TEMP/rust-bins/horizon-prepare" "$RUNNER_TEMP/rust-bins/horizon-port-pack" horizon/target/fast/
+          chmod +x horizon/target/fast/horizon-client horizon/target/fast/horizon-ctl \
+            horizon/target/fast/horizon-prepare horizon/target/fast/horizon-port-pack
+          cp "$RUNNER_TEMP/rust-bins/unit-tests-receipt.log" "$RUNNER_TEMP/out-plain/rust/unit-tests-receipt.log"
+          python3 -B jei-cache.py check-cargo-tests \
+            --log "$RUNNER_TEMP/out-plain/rust/unit-tests-receipt.log" --min-passed 50
+          python3 -B jei-cache.py hash-java-inputs --stand-dir . --horizon-dir horizon \
+            --profile "${{ needs.probe-cache.outputs.java_profile }}" \
+            --out-manifest "$RUNNER_TEMP/manifests/java.json" >/dev/null
+          python3 -B jei-cache.py hash-states-inputs --stand-dir . --horizon-dir horizon \
+            --out-manifest "$RUNNER_TEMP/manifests/states.json" >/dev/null
+          python3 -B jei-cache.py hash-world-inputs --stand-dir . \
+            --out-manifest "$RUNNER_TEMP/manifests/world.json" >/dev/null
+          python3 -B jei-cache.py hash-neoforge-inputs --stand-dir . --horizon-dir horizon \
+            --out-manifest "$RUNNER_TEMP/manifests/neoforge.json" >/dev/null
+          python3 -B jei-cache.py hash-res-inputs --stand-dir . --horizon-dir horizon \
+            --out-manifest "$RUNNER_TEMP/manifests/res.json" >/dev/null
+      - name: Decrypt Java reference and cached stand bundles in parallel
+        env:
+          STAND_CACHE_KEY: ${{ secrets.STAND_CACHE_KEY }}
+        run: |
+          set -euo pipefail
+          pids=()
+          python3 -B jei-cache.py unpack-enc --purpose java-ref-artifact \
+            --in "$RUNNER_TEMP/java-art/java-sidebar.hjc" \
+            --dest "$RUNNER_TEMP/out-plain/java/sidebar" \
+            --expected-manifest "$RUNNER_TEMP/manifests/java.json" \
+            --manifest-relpath java-inputs-manifest.json &
+          pids+=($!)
+          if [ -f "$RUNNER_TEMP/enc-cache/server-states.hjc" ]; then
+            python3 -B jei-cache.py unpack-enc --purpose server-states \
+              --in "$RUNNER_TEMP/enc-cache/server-states.hjc" \
+              --dest "$RUNNER_TEMP/jei-states-cache" \
+              --expected-manifest "$RUNNER_TEMP/manifests/states.json" \
+              --manifest-relpath states-inputs-manifest.json &
+            pids+=($!)
+          fi
+          if [ -f "$RUNNER_TEMP/enc-cache/seed-world.hjc" ]; then
+            python3 -B jei-cache.py unpack-enc --purpose seed-world \
+              --in "$RUNNER_TEMP/enc-cache/seed-world.hjc" \
+              --dest "$RUNNER_TEMP/jei-seed-bundle" \
+              --expected-manifest "$RUNNER_TEMP/manifests/world.json" \
+              --manifest-relpath world-inputs-manifest.json &
+            pids+=($!)
+          fi
+          if [ -f "$RUNNER_TEMP/enc-cache/nf-server.hjc" ]; then
+            python3 -B jei-cache.py unpack-enc --purpose neoforge-server \
+              --in "$RUNNER_TEMP/enc-cache/nf-server.hjc" \
+              --dest "$RUNNER_TEMP/jei-world/server" \
+              --expected-manifest "$RUNNER_TEMP/manifests/neoforge.json" \
+              --manifest-relpath neoforge-server-manifest.json &
+            pids+=($!)
+          fi
+          if [ -f "$RUNNER_TEMP/enc-cache/horizon-res.hjc" ]; then
+            python3 -B jei-cache.py unpack-enc --purpose horizon-res \
+              --in "$RUNNER_TEMP/enc-cache/horizon-res.hjc" \
+              --dest "$GITHUB_WORKSPACE/horizon/.local/horizon-client" \
+              --expected-manifest "$RUNNER_TEMP/manifests/res.json" \
+              --manifest-relpath res-inputs-manifest.json &
+            pids+=($!)
+          fi
+          for pid in "${pids[@]}"; do
+            wait "$pid"
+          done
+          if [ -f "$RUNNER_TEMP/jei-seed-bundle/world/level.dat" ]; then
+            mkdir -p "$RUNNER_TEMP/jei-world/server"
+            cp -a "$RUNNER_TEMP/jei-seed-bundle/world" "$RUNNER_TEMP/jei-world/server/world"
+          fi
+      - name: Prepare Horizon resources (cold fallback)
+        if: ${{ steps.res_cache.outputs.cache-hit != 'true' }}
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_25_X64" PATH="$JAVA_HOME_25_X64/bin:$PATH"
+          {
+            python3 -B jei-rust-resources.py horizon "$RUNNER_TEMP/minecraft-263" "$RUNNER_TEMP/server-263.jar"
+            horizon/target/fast/horizon-prepare --prepare --root "$GITHUB_WORKSPACE/horizon" \
+              --minecraft-dir "$RUNNER_TEMP/minecraft-263" --server-jar "$RUNNER_TEMP/server-263.jar"
+          } >"$RUNNER_TEMP/out-plain/rust-prepare.log" 2>&1
+      - name: Verify the locked modpack and install NeoForge
+        timeout-minutes: 15
+        env:
+          LOGINBYPASS_JAR_B64: ${{ secrets.LOGINBYPASS_JAR_B64 }}
+          MODSYNC_SENDER_JAR_B64: ${{ secrets.MODSYNC_SENDER_JAR_B64 }}
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          server="$RUNNER_TEMP/jei-world/server"
+          python3 -B stand128.py provision "$server" >"$RUNNER_TEMP/out-plain/provision.log" 2>&1
+          unset LOGINBYPASS_JAR_B64 MODSYNC_SENDER_JAR_B64
+          if [ ! -f "$server/libraries/net/neoforged/neoforge/21.1.265/unix_args.txt" ]; then
+            (cd "$server" && java -jar installer.jar --installServer) \
+              >"$RUNNER_TEMP/out-plain/install-server.log" 2>&1
+          fi
+          grep -Fx 'Verified 128/128 JARs by size and SHA-256' "$RUNNER_TEMP/out-plain/provision.log"
+      - name: Prepare Create and Laser Drill content
+        run: |
+          set -euo pipefail
+          pack="$RUNNER_TEMP/horizon-pack"
+          port="$RUNNER_TEMP/horizon-port"
+          game="$RUNNER_TEMP/jei-game"
+          mods="$RUNNER_TEMP/jei-world/server/mods"
+          pp="$GITHUB_WORKSPACE/horizon/target/fast/horizon-port-pack"
+          mkdir -p "$pack/mods" "$game/horizon-mods"
+          cp "$mods"/create-1.21.1-*.jar "$mods"/industrialforegoing-*.jar "$mods"/FarmersDelight-1.21.1-*.jar "$pack/mods/"
+          {
+            "$pp" import "$pack" "$port"
+            "$pp" inventory "$port"
+            "$pp" fetch "$port" --from "$pack/mods" create industrialforegoing farmersdelight
+            "$pp" carry "$port" --resources "$GITHUB_WORKSPACE/horizon/.local/horizon-client/26.3" create industrialforegoing farmersdelight
+            for id in create industrialforegoing farmersdelight; do
+              cp -r "$port/mods/$id/carry" "$game/horizon-mods/$id"
+              test -f "$game/horizon-mods/$id/horizon-mod.toml"
+              echo "mod.$id:true" >> "$game/horizon-mods.txt"
+            done
+          } >"$RUNNER_TEMP/out-plain/port.log" 2>&1
+      - name: Reserve swap for parity runner
+        run: |
+          read -r memory swap < <(awk '/^MemTotal:/ {ram=$2} /^SwapTotal:/ {print ram, $2}' /proc/meminfo)
+          if { [ "${{ needs.probe-cache.outputs.parity }}" = "true" ] || [ "$memory" -lt 12000000 ]; } && [ "$swap" -lt 7000000 ]; then
+            sudo fallocate -l 5G "$RUNNER_TEMP/horizon-jei.swap"
+            sudo chmod 600 "$RUNNER_TEMP/horizon-jei.swap"
+            sudo mkswap "$RUNNER_TEMP/horizon-jei.swap"
+            sudo swapon "$RUNNER_TEMP/horizon-jei.swap"
+          fi
+      - name: Restore the verified Java reference
+        env:
+          JEI_GOLDEN: ${{ secrets.JEI_RUST_GOLDEN_47658793728 }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object pack.lock.json)" = 8447993e1cae5ecdeccc7dd7d182ccda7f3b90e6
+          python3 -I -S - "$RUNNER_TEMP/out-plain/java" <<'PY'
+          import base64, hashlib, json, lzma, os, sys
+          from pathlib import Path
+          packed = os.environ["JEI_GOLDEN"].strip().encode()
+          assert hashlib.sha256(packed).hexdigest() == "593961f5f65b0d95284d1fcd15e26ce9cf80fa4112cb6aff6b5074f16cfefd99"
+          snapshot = json.loads(lzma.decompress(base64.b64decode(packed, validate=True)))
+          out = Path(sys.argv[1])
+          expected = ("craft.json", "assembly.json", "laser.json", "laser-after.json", "transfer.json", "summary.json")
+          assert set(snapshot) == set(expected)
+          assert all(snapshot["summary.json"][key] is True for key in
+                     ("crafting_transfer", "assembly_animation", "laser_rarity_paging"))
+          for name in expected:
+              (out / name).write_text(json.dumps(snapshot[name]), encoding="utf-8")
+          print("Verified Java reference from green run 47658793728")
+          PY
+      - name: Compare the Rust screens, sidebar and recipe transfers
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64" PATH="$JAVA_HOME_21_X64/bin:$PATH"
+          mkdir -m 700 "$RUNNER_TEMP/jei-xdg"
+          extra_env=(
+            "HOME=$HOME"
+            "PATH=$PATH"
+            "JAVA_HOME=$JAVA_HOME"
+            "GITHUB_REPOSITORY=$GITHUB_REPOSITORY"
+            "LIBGL_ALWAYS_SOFTWARE=1"
+            "WGPU_BACKEND=vulkan"
+            "HORIZON_NO_AUDIO=1"
+            "HORIZON_LAUNCHER_NO_SELF_UPDATE=1"
+            "HORIZON_JAVA_CACHE_HIT=0"
+            "HORIZON_TEST_CREATIVE_TABS=$HORIZON_TEST_CREATIVE_TABS"
+            "XDG_RUNTIME_DIR=$RUNNER_TEMP/jei-xdg"
+            "XDG_DATA_HOME=$RUNNER_TEMP/jei-game/data"
+            "XDG_CONFIG_HOME=$RUNNER_TEMP/jei-game/config"
+            "HORIZON_LAUNCHER_HOME=$RUNNER_TEMP/jei-game/launcher"
+          )
+          if [ -f "$RUNNER_TEMP/jei-seed-bundle/world/level.dat" ]; then
+            extra_env+=( "HORIZON_SEED_WORLD_DIR=$RUNNER_TEMP/jei-seed-bundle/world" )
+          fi
+          if [ -d "$RUNNER_TEMP/jei-states-cache" ]; then
+            extra_env+=( "HORIZON_SERVER_STATES_CACHE_DIR=$RUNNER_TEMP/jei-states-cache" )
+          fi
+          if [ "${{ needs.probe-cache.outputs.parity }}" = "true" ]; then
+            extra_env+=( "LP_NUM_THREADS=2" )
+            sudo systemd-run --scope --quiet -p MemoryMax=6200M -p MemorySwapMax=7G -p CPUQuota=200% -p OOMPolicy=continue \
+              runuser -u "$(id -un)" -- env "${extra_env[@]}" \
+              xvfb-run -a -s '-screen 0 1440x900x24' python3 -B jei-rust-check.py \
+              horizon "$RUNNER_TEMP/jei-world" "$RUNNER_TEMP/jei-game" "$RUNNER_TEMP/out-plain" \
+              >"$RUNNER_TEMP/out-plain/rust-driver.log" 2>&1
+          else
+            extra_env+=( "LP_NUM_THREADS=4" )
+            env "${extra_env[@]}" \
+              xvfb-run -a -s '-screen 0 1440x900x24' python3 -B jei-rust-check.py \
+              horizon "$RUNNER_TEMP/jei-world" "$RUNNER_TEMP/jei-game" "$RUNNER_TEMP/out-plain" \
+              >"$RUNNER_TEMP/out-plain/rust-driver.log" 2>&1
+          fi
+          python3 -I -S - "$RUNNER_TEMP/out-plain/rust/summary.json" <<'PY'
+          import json, os, sys
+          with open(sys.argv[1], encoding='utf-8') as file:
+              report = json.load(file)
+          cases = ('crafting_transfer', 'assembly_animation', 'laser_rarity_paging',
+                   'catalog_search', 'catalog_paging', 'catalog_bookmarks', 'catalog_recipes_uses',
+                   'recipe_rendering', 'recipe_draw_2d', 'recipe_draw_table', 'recipe_scene_3d', 'recipe_scene_3d_more',
+                   'recipe_draw_scissor_gradient', 'recipe_draw_animated',
+                   'catalog_dynamic_lookups', 'catalog_crafting_transfer',
+                   'catalog_datapack_sync', 'furnace_recipe_transfer', 'pot_recipe_transfer')
+          if os.environ.get('HORIZON_TEST_CREATIVE_TABS') == '1':
+              cases += ('creative_mod_tabs',)
+          for key in cases:
+              print(f'{key}={str(report.get(key) is True).lower()}')
+          print(f"recipe_draw_2d_slot_preview={report.get('recipe_draw_2d_slot_preview')}")
+          for key in ("draw_unique_lists", "draw_references", "draw_bytes", "catalog_bytes"):
+              print(f"{key}={report[key]}")
+          print(f"catalog_dynamic_lookups_sampled={report.get('catalog_dynamic_lookups_sampled')}")
+          print(f"java_cache_hit={report.get('java_cache_hit')}")
+          print(f"server_states_cache_hit={report.get('server_states_cache_hit')}")
+          sys.exit(0 if all(report.get(key) is True for key in cases) else 1)
+          PY
+      - name: Encrypt diagnostics and comparison results
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+          cat >"$RUNNER_TEMP/jei-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEFzCCAn+gAwIBAgIUWkAYY06KJXkGzbncuY1Khsb1BrgwDQYJKoZIhvcNAQEL
+          BQAwGzEZMBcGA1UEAwwQaG9yaXpvbi1zdGFuZC1jaTAeFw0yNjExMjYyMzQ4MjZa
+          Fw0yNzAxMjUyMzQ4MjZaMBsxGTAXBgNVBAMMEGhvcml6b24tc3RhbmQtY2kwggGi
+          MA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQC22uLyM+PVeHXkQXlQlnnMQKSj
+          5sPAJD6PSOjcx0ETPYwLl+hDUKYQ6vl3PQInKi4usZFs0SKXQq67i4uC2TZ+VP2u
+          NsFUe5B2894HA5EcGVts/XvFNblMniQuWgsf+dohjcdzDU6EiVfk4NONlH1dG73V
+          swmkRXrwNMvq/LaQdQT26bj0hWuBNGEmA8UdhVmZnz4vu9jA/T5+n5gmfpEfby2U
+          2zeGpBXL3XSsAxNJMN7oQZvflLyLJGhx/Lna5aVEoP2rrSg4eMZ4AJkRiBMTqsYo
+          E3DgHIKDGCHgeGojdC2qnTswQtpjvLItOm0u3dYmsrq4hmvmixktKIPzvl4eQGTy
+          MWgrzNY/PrdP0VKiHZ2sH2kraaymf9h5qVjGeDGbES7TH7bU2k4ulhQUQrJIaJup
+          VgA0lsmNDuJKeNzkYnkpYgvYGBurI1SbYCnelrrptowrfPcKq0dpJVh4J2dI82Ge
+          Vb0DK9BxtjJgz7axbh9Tom7dCWLhL3cnOsQEQGMCAwEAAaNTMFEwHQYDVR0OBBYE
+          FLYlLEl/aBSmAf1mUzotY2bKwYMpMB8GA1UdIwQYMBaAFLYlLEl/aBSmAf1mUzot
+          Y2bKwYMpMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAHZYlUI3
+          Z1KFuy+cVl/C+gh8jsJcsmuc+pqh2RAyRMqKAnzQcH5AInMFnP15yegMvp/YOFZz
+          MDDWxARBm/z3PE1CJJwuop5pXfckbxLAAfEtXYDzQnGM8fhEDuxlFxEIqKlo4xwR
+          fFsPqWYT5PsbCx0gL6YVAI6pXQdTwqG+tIXGImY3l1jXJsaT+S2CUrm9liO+1HKd
+          n42SJjUgZJHgOZ5UJno7pGOZdG3FbMEckPE9O6XQgPYu0uiVcNIAxeo5kwyIlreQ
+          tuLY4BbGSZ5kxGCKx28JapjK/C0+ZcTAkgmuRdT/+H7jeuI3//UdhYuMcVMGkcRF
+          Ws/TixwCb3200lwDbesC4kIdydpakZGfHC3rhHdRMaQXMYAXIEPPqf1p0r7lDpv5
+          cISlAgXvbTufb4tjQFYVV1fzKuL2X+ny0H3I0FMrUkstxtiGlxwqJmR2dRGWSexk
+          hoJ9zwBTc3ofi7p8Nzsdz18L+OF9Cq8L0bU780Y6DC6v2mTDjokc1UykOg==
+          -----END CERTIFICATE-----
+          PEM
+          mkdir -p "$RUNNER_TEMP/out-plain" "$RUNNER_TEMP/out"
+          tar -czf "$RUNNER_TEMP/jei-proof.tgz" -C "$RUNNER_TEMP" out-plain
+          openssl cms -encrypt -aes-256-gcm -binary -in "$RUNNER_TEMP/jei-proof.tgz" \
+            -outform DER -out "$RUNNER_TEMP/out/stand.tgz.der" "$RUNNER_TEMP/jei-recipient.pem"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: stand-encrypted
+          path: ${{ runner.temp }}/out/stand.tgz.der
+          retention-days: 2
+          if-no-files-found: error
