@@ -1,0 +1,12 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "Apache-2.0"
+
+[[mods]]
+modId = "horizon_jei_probe"
+version = "1.0.0"
+displayName = "Horizon JEI Probe"
+displayTest = "IGNORE_ALL_VERSION"
+
+[[mixins]]
+config = "horizon_jei_probe.mixins.json"
