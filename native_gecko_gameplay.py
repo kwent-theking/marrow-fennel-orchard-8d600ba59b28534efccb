@@ -114,7 +114,7 @@ def visible_motion(samples):
     return None
 
 
-def verify_trace(entries, expected_idle, expected_windup, expected_strike, hit_tick,
+def verify_trace(entries, expected_idle, expected_windup, expected_strike, hit_window,
                  projectile_seen_tick=None):
     def includes(entry, phases, clips):
         return entry.get('phase') in phases and entry.get('clip') in clips
@@ -132,12 +132,13 @@ def verify_trace(entries, expected_idle, expected_windup, expected_strike, hit_t
                 continue
             strike_tick = entries[j]['server_phase_tick']
             if projectile_seen_tick is None:
-                timed = -1 <= hit_tick - strike_tick <= 2
+                timed = hit_window[0] <= strike_tick <= hit_window[1]
             else:
                 # Polling may miss the projectile that dealt the first damage.
                 # In that case this release is for the next observed missile.
                 timed = (0 <= projectile_seen_tick - strike_tick <= 18
-                         and (projectile_seen_tick > hit_tick or 0 <= hit_tick - strike_tick <= 40))
+                         and (projectile_seen_tick > hit_window[1]
+                              or 0 <= hit_window[1] - strike_tick <= 40))
             if (entries[j]['tick'] <= entries[i]['tick']
                     or strike_tick <= entries[i]['server_phase_tick'] or not timed):
                 continue
@@ -154,7 +155,7 @@ def verify_trace(entries, expected_idle, expected_windup, expected_strike, hit_t
                     return {
                         'idle': entries[idle[0]], 'windup': entries[i],
                         'strike': entries[j], 'recovery': recovery, 'visible_motion': motion,
-                        'hit_tick': hit_tick, 'projectile_seen_tick': projectile_seen_tick,
+                        'hit_world_tick_window': hit_window, 'projectile_seen_tick': projectile_seen_tick,
                     }
                 break
             break
@@ -245,6 +246,7 @@ def lich_survival(ctl, wait, snapshot, before, evidence, prefix):
         raise RuntimeError('First Lich damage must be an authoritative mob projectile hit')
     return after, damage, {
         'first_hurt': hits[0],
+        'first_health_loss_world_tick': first_health_loss_tick,
         'first_health_loss_sample_tick': first_health_loss_tick,
         'first_blue_fireball_seen_tick': first_blue_fireball_tick,
         'first_slowness': first_slowness,
@@ -252,6 +254,29 @@ def lich_survival(ctl, wait, snapshot, before, evidence, prefix):
         'maximum_height_above_floor': max(sample['height_above_floor'] for sample in samples),
         'minimum_horizontal_distance': min(sample['horizontal_distance'] for sample in samples),
     }
+
+
+def melee_hit(ctl, wait):
+    previous = ctl('simulation')['game_time']
+
+    def sample():
+        nonlocal previous
+        lower = previous
+        previous = ctl('simulation')['game_time']
+        damage = ctl('hurtlog')
+        hits = [hit for entry in damage['players'] for hit in entry['hurts']
+                if hit['source'] == 'minecraft:mob_attack' and hit['taken'] > 0]
+        if not hits:
+            return None
+        upper = ctl('simulation')['game_time']
+        if upper - lower > 20:
+            raise RuntimeError(f'The melee hit observation spanned too many world ticks: {lower} to {upper}')
+        return {'damage': damage, 'window': [lower, upper]}
+
+    # HurtRecord.t is the player's damage clock. Bracket the same drain with
+    # world-clock samples, which share an origin with the server animation cue.
+    return wait('authoritative-melee-hit', lambda match: match is not None, 35,
+                reader=sample, interval=0.05)
 
 
 def encounter(ctl, wait, evidence, boss_name, prefix, log_path, binary_digest, override):
@@ -323,30 +348,29 @@ def encounter(ctl, wait, evidence, boss_name, prefix, log_path, binary_digest, o
 
     ctl('hurtlog')
     ctl('command', 'gamemode survival')
-    wait('visible-windup', lambda entries: any(row.get('phase') == 'windup'
-         and row.get('clip') in expected_windup for row in entries), 30, reader=trace, interval=0.1)
-    ctl('screenshot', evidence / f'{prefix}-attack.png', timeout=45)
     flight = {}
     if is_lich:
         after, damage, flight = lich_survival(ctl, wait, snapshot, before, evidence, prefix)
-        hit_tick = flight['first_hurt']['t']
+        observed = flight['first_health_loss_world_tick']
+        hit_window = [observed, observed]
     else:
+        melee = melee_hit(ctl, wait)
+        damage = melee['damage']
+        hit_window = melee['window']
         after = wait('survival-hit', lambda state: state['boss'] is not None
                      and 0 < state['player']['health'] < before['player']['health'],
                      50, reader=snapshot)
-        damage = ctl('hurtlog')
         distance = math.dist(after['boss']['pos'], after['player']['position'])
-        hits = [hit for entry in damage['players'] for hit in entry['hurts']
-                if 'mob_attack' in str(hit['source']) and hit['taken'] > 0]
-        if (after['boss']['id'] != before['boss']['id'] or initial_distance - distance < 1
-                or not hits):
+        if after['boss']['id'] != before['boss']['id'] or initial_distance - distance < 1:
             (evidence / f'{prefix}-damage.json').write_text(json.dumps(damage), encoding='utf-8')
             raise RuntimeError('The same boss must approach and deal authoritative mob damage')
-        hit_tick = hits[0]['t']
 
+    (evidence / f'{prefix}-damage.json').write_text(
+        json.dumps({'hit_world_tick_window': hit_window, **damage}, indent=2), encoding='utf-8')
+    ctl('screenshot', evidence / f'{prefix}-attack.png', timeout=45)
     proof = wait('visible-recovery', lambda match: match is not None, 15,
                  reader=lambda: verify_trace(trace(), expected_idle, expected_windup, expected_strike,
-                                             hit_tick, flight.get('first_blue_fireball_seen_tick')),
+                                             hit_window, flight.get('first_blue_fireball_seen_tick')),
                  interval=0.1)
     if is_lich:
         first_strike_seconds = proof['strike']['seconds']
