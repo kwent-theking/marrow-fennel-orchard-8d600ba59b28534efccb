@@ -1,6 +1,7 @@
 """Verify 0704 boss combat and GeckoLib rendering over a native Horizon connection."""
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -11,6 +12,7 @@ import socket
 import subprocess
 import sys
 import time
+from zipfile import ZipFile
 
 import geckolib_gameplay as gecko
 from native_mowzie_gameplay import (
@@ -22,6 +24,51 @@ PREFIX = 'mowzie-network'
 GUEST = 'MowzieGuest'
 SURVIVAL = 0
 CREATIVE = 1
+ARS = 'ars_nouveau'
+ARS_JAR = 'ars_nouveau-1.21.1-5.13.3.jar'
+
+
+def prepare_ars(horizon, assets, evidence, download):
+    stand = Path(__file__).resolve().parent
+    lock = json.loads((stand / 'pack.lock.json').read_text(encoding='utf-8'))
+    entry, = [item for item in lock['files'] if item['file'] == ARS_JAR]
+    sources = json.loads((stand / 'modrinth.sources.json').read_text(encoding='utf-8'))
+    source = sources[ARS_JAR]
+    if entry['jar_version'] != source['version'] or entry['jar_version'] != '5.13.3':
+        raise RuntimeError('The Ars Nouveau stand input is not the pinned 0704 version')
+    home = assets / 'ars-input'
+    folder = home / 'mods'
+    folder.mkdir(parents=True)
+    jar = folder / ARS_JAR
+    download(source['url'], jar, entry['sha256'], entry['bytes'])
+    with jar.open('rb') as stream:
+        if hashlib.file_digest(stream, 'sha512').hexdigest() != entry['sha512']:
+            raise RuntimeError('The Ars Nouveau SHA-512 differs from the 0704 pack lock')
+    porter = horizon / 'target' / 'fast' / 'horizon-port-pack'
+    work = assets / 'ars-port'
+    resources = horizon / '.local' / 'horizon-client' / '26.3'
+    with (evidence / f'{PREFIX}-ars-prepare.log').open('wb') as output:
+        for command in (
+            ('import', home, work),
+            ('inventory', work, '--offline'),
+            ('carry', work, '--resources', resources, ARS),
+        ):
+            subprocess.run([porter, *command], cwd=horizon, stdout=output, stderr=subprocess.STDOUT,
+                           check=True, timeout=180)
+    carried = work / 'mods' / ARS / 'carry'
+    required = ('geo/scribes_table.geo.json', 'geo/imbuement_chamber.geo.json',
+                'animations/scribes_table_animations.json', 'animations/imbuement_chamber_animations.json',
+                'textures/block/scribes_table.png', 'textures/block/imbuement_chamber.png',
+                'geo/enchanters_gauntlet.geo.json', 'textures/item/enchanters_gauntlet.png')
+    hashes = {}
+    with ZipFile(jar) as original:
+        for path in required:
+            asset = f'assets/{ARS}/{path}'
+            hashes[path] = hashlib.sha256(original.read(asset)).hexdigest()
+            if not (carried / asset).is_file() or sha256(carried / asset) != hashes[path]:
+                raise RuntimeError(f'The 0704 Ars Nouveau carry differs from the original asset: {path}')
+    write_json(evidence / f'{PREFIX}-ars-inputs.json', {'jar_sha256': sha256(jar), 'assets': hashes})
+    shutil.move(carried, assets / 'horizon-game' / 'horizon-mods' / ARS)
 
 
 def loopback_port():
@@ -216,11 +263,11 @@ def scene(ctl, wait, console, boss, player_at, evidence, log):
             'guest_hit_window': hit_window, 'rendered_animation': playback}
 
 
-def held_geometry(ctl, wait, console, evidence, log):
+def held_geometry(ctl, wait, console, evidence, log, items):
     models = {}
-    for item, posed in (('earthrend_gauntlet', True), ('sculptor_staff', False)):
+    for namespace, item, posed in items:
         offset = log.stat().st_size
-        console.reply(f'item replace entity {GUEST} weapon.mainhand with {MOD}:{item}')
+        console.reply(f'item replace entity {GUEST} weapon.mainhand with {namespace}:{item}')
 
         def trace():
             with log.open('rb') as stream:
@@ -230,7 +277,7 @@ def held_geometry(ctl, wait, console, evidence, log):
                     if not marker or not payload.endswith(b'\n'):
                         continue
                     sample = json.loads(payload)
-                    if (sample['texture'] == f'{MOD}:item/{item}'
+                    if (sample['texture'] == f'{namespace}:item/{item}'
                             and sample['display'] == 'firstperson_righthand'
                             and sample['quads'] > 0 and (not posed or sample['posed_bones'] > 0)):
                         return sample
@@ -242,7 +289,39 @@ def held_geometry(ctl, wait, console, evidence, log):
     return models
 
 
-def play(ctl, wait, console, address, evidence, log):
+def ars_blocks(ctl, wait, console, player, evidence, log):
+    x, y, z = map(math.floor, player)
+    positions = {'scribes_table': [x + 2, y, z - 1], 'imbuement_chamber': [x + 2, y, z + 1]}
+    offset = log.stat().st_size
+    ctl('look-at', x + 2.5, y + 0.55, z + 0.5)
+    console.reply(*(f'setblock {bx} {by} {bz} {ARS}:{block}'
+                    for block, (bx, by, bz) in positions.items()))
+
+    def traces():
+        seen = {block: [] for block in positions}
+        with log.open('rb') as stream:
+            stream.seek(offset)
+            for line in stream:
+                _, marker, payload = line.partition(b'gecko_block ')
+                if not marker or not payload.endswith(b'\n'):
+                    continue
+                sample = json.loads(payload)
+                block = sample['id'].removeprefix(f'{ARS}:')
+                if block in positions and sample['position'] == positions[block] and sample['vertices'] > 0:
+                    seen[block].append(sample)
+        return seen
+
+    def visible(samples):
+        still = any(row['clip'] == 'rest' for row in samples['scribes_table'])
+        times = [row['seconds'] for row in samples['imbuement_chamber'] if row['clip'] == 'float']
+        return still and len(times) >= 2 and max(times) - min(times) > 1e-4
+
+    blocks = wait('ars-gecko-block-geometry-and-float', traces, visible, 20)
+    ctl('screenshot', evidence / f'{PREFIX}-ars-blocks.png', timeout=45)
+    return blocks
+
+
+def play(ctl, wait, console, address, evidence, log, *, with_ars):
     ready = wait('joined', lambda: ctl('status', timeout=5), lambda value: (
         value['screen'] == 'playing' and value['player'] is not None
         and (state := value.get('server')) and state['address'] == address
@@ -258,7 +337,9 @@ def play(ctl, wait, console, address, evidence, log):
         write_json(evidence / f'{PREFIX}-{boss}-proof.json', bosses[boss])
     if len({proof['entity_id'] for proof in bosses.values()}) != len(ENCOUNTERS):
         raise RuntimeError('Dedicated encounters did not track distinct server entity IDs')
-    models = held_geometry(ctl, wait, console, evidence, log)
+    models = held_geometry(ctl, wait, console, evidence, log, (
+        (MOD, 'earthrend_gauntlet', True), (MOD, 'sculptor_staff', False),
+    ))
 
     def remote_ctl(*args, timeout=15):
         if args[0] == 'command':
@@ -268,27 +349,40 @@ def play(ctl, wait, console, address, evidence, log):
         return ctl(*args, timeout=timeout)
 
     generic = gecko.run_scene(remote_ctl, wait, log, evidence / 'network-controllers')
-    return bosses, models, generic
+    blocks = {}
+    if with_ars:
+        local_player = ctl('status', timeout=5)['player']['position']
+        blocks = ars_blocks(ctl, wait, console, local_player, evidence, log)
+        models.update(held_geometry(ctl, wait, console, evidence, log, ((ARS, 'enchanters_gauntlet', False),)))
+    return bosses, models, generic, blocks
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('horizon', 'asset_home', 'evidence'):
         parser.add_argument(name, type=lambda value: Path(value).resolve())
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--prepare-ars', action='store_true')
+    mode.add_argument('--with-ars', action='store_true')
     args = parser.parse_args()
     sys.path.insert(0, str(args.horizon / 'tools' / 'horizon-aero-fixture'))
     from horizon_fixture import ctl_client, stop_process, wait_control
-    from stand128 import require_runner
+    from stand128 import download, require_runner
 
     assets = args.asset_home.parent
     arena = assets / PREFIX
     require_runner(arena, args.evidence)
     args.evidence.mkdir(exist_ok=True)
+    if args.prepare_ars:
+        prepare_ars(args.horizon, assets, args.evidence, download)
+        return
     (args.evidence / 'network-controllers').mkdir()
     mods = {
         MOD: assets / 'horizon-game' / 'horizon-mods' / MOD,
         gecko.MOD: assets.parent / 'bosses' / 'horizon-game' / 'horizon-mods' / gecko.MOD,
     }
+    if args.with_ars:
+        mods[ARS] = assets / 'horizon-game' / 'horizon-mods' / ARS
     dedicated, guest = arena / 'dedicated', arena / 'guest'
     server_env, _ = configure_home(dedicated, mods, guest=False)
     guest_env, provenance = configure_home(guest, mods, guest=True)
@@ -319,7 +413,9 @@ def main():
                                         predicate, timeout, interval=interval)
 
                 try:
-                    bosses, models, generic = play(ctl, wait, console, address, args.evidence, guest_log)
+                    bosses, models, generic, blocks = play(
+                        ctl, wait, console, address, args.evidence, guest_log, with_ars=args.with_ars,
+                    )
                 finally:
                     stop_process(client)
         finally:
@@ -332,6 +428,7 @@ def main():
     write_json(args.evidence / f'{PREFIX}-proof.json', {
         'simulation': 'horizon-dedicated-loopback', 'guest': GUEST, 'bosses': bosses,
         'guest_held_models': models, 'guest_geckolib_controllers': generic, 'controller_assets': provenance,
+        'guest_ars_block_models': blocks,
         'binary_sha256': sha256(client_binary), 'actions_commit': os.environ['GITHUB_SHA'],
     })
 

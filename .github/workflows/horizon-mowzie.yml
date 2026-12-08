@@ -132,20 +132,28 @@ jobs:
             "$GITHUB_WORKSPACE/horizon" "$RUNNER_TEMP/bosses/home" "$evidence" --boss gauntlet \
             >"$evidence/gecko-gauntlet-driver.log" 2>&1
           test -s "$evidence/gecko-gauntlet-gameplay-proof.json"
-      - name: Verify all four bosses with a network guest on a dedicated Horizon server
+      - name: Prepare pinned Ars Nouveau geometry for the dedicated test only
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/out-plain"
+          python3 -B network_mowzie_gameplay.py "$GITHUB_WORKSPACE/horizon" "$RUNNER_TEMP/mowzie/home" \
+            "$evidence" --prepare-ars >"$evidence/mowzie-network-ars-prepare-driver.log" 2>&1
+          test -s "$evidence/mowzie-network-ars-inputs.json"
+      - name: Verify bosses and Ars Nouveau geometry with a dedicated network guest
         timeout-minutes: 12
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/out-plain"
           xvfb-run -a -s '-screen 0 1280x720x24' /usr/bin/python3 -B network_mowzie_gameplay.py \
-            "$GITHUB_WORKSPACE/horizon" "$RUNNER_TEMP/mowzie/home" "$evidence" \
+            "$GITHUB_WORKSPACE/horizon" "$RUNNER_TEMP/mowzie/home" "$evidence" --with-ars \
             >"$evidence/mowzie-network-driver.log" 2>&1
           test -s "$evidence/mowzie-network-proof.json"
           for boss in frostmaw ferrous_wroughtnaut umvuthi sculptor; do
             test -s "$evidence/mowzie-network-$boss.png"
             test -s "$evidence/mowzie-network-$boss-proof.json"
           done
-          for item in earthrend_gauntlet sculptor_staff; do
+          for item in earthrend_gauntlet sculptor_staff enchanters_gauntlet ars-blocks; do
             test -s "$evidence/mowzie-network-$item.png"
           done
       - name: Verify the same candidate binary ran the singleplayer and dedicated encounters
@@ -175,8 +183,10 @@ jobs:
           if network["simulation"] != "horizon-dedicated-loopback" or len(
                   network["guest_geckolib_controllers"]["casts"]) != 2:
               raise SystemExit("Dedicated multiplayer did not prove both guest GeckoLib casts")
-          if set(network["guest_held_models"]) != {"earthrend_gauntlet", "sculptor_staff"}:
-              raise SystemExit("Dedicated multiplayer did not prove both carried GeckoLib models")
+          if set(network["guest_held_models"]) != {"earthrend_gauntlet", "sculptor_staff", "enchanters_gauntlet"}:
+              raise SystemExit("Dedicated multiplayer did not prove the carried GeckoLib models")
+          if set(network["guest_ars_block_models"]) != {"scribes_table", "imbuement_chamber"}:
+              raise SystemExit("Dedicated multiplayer did not prove both Ars Nouveau block models")
           PYTHON
       - name: Encrypt Mowzie gameplay proof and diagnostics
         if: ${{ always() }}
