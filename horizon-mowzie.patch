@@ -13503,7 +13503,7 @@ index e3afc64..0525a5e 100644
  }
 diff --git a/crates/horizon-client/src/mobs/gecko/mowzie_animation.rs b/crates/horizon-client/src/mobs/gecko/mowzie_animation.rs
 new file mode 100644
-index 0000000..e73baa2
+index 0000000..a146169
 --- /dev/null
 +++ b/crates/horizon-client/src/mobs/gecko/mowzie_animation.rs
 @@ -0,0 +1,468 @@
@@ -13586,7 +13586,7 @@ index 0000000..e73baa2
 +        match self {
 +            Self::Frostmaw | Self::Wroughtnaut => "right_arm",
 +            Self::Umvuthi => "leftUpperArm",
-+            Self::Sculptor => "shoulderRight",
++            Self::Sculptor => "lowerArmRight",
 +        }
 +    }
 +
