@@ -1,0 +1,133 @@
+name: Horizon native Create Depot
+on:
+  push:
+    branches: [ci/horizon-native-depot-0704]
+permissions:
+  contents: read
+jobs:
+  depot:
+    if: ${{ github.repository == 'kwent-theking/marrow-fennel-orchard-8d600ba59b28534efccb' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      HORIZON_BASE_SHA: dadcba5bd1b839a942b01b864ef157eb5c7070ca
+      HORIZON_PATCH_SHA256: 0a5238bb96b6c8f20b348df299968da6c376fc5b990db3015c44bac69c94fbda
+      RUSTC_PIN: '1.100.1'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_FAST_OPT_LEVEL: '1'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      HORIZON_NO_AUDIO: '1'
+      HORIZON_LAUNCHER_NO_SELF_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kwent-theking/horizon
+          ref: dadcba5bd1b839a942b01b864ef157eb5c7070ca
+          path: horizon
+          persist-credentials: false
+      - name: Verify and apply the Rust source patch
+        working-directory: horizon
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HORIZON_BASE_SHA"
+          printf '%s  %s\n' "$HORIZON_PATCH_SHA256" ../horizon-native-depot.patch | sha256sum --check --status
+          git apply --check ../horizon-native-depot.patch
+          git apply ../horizon-native-depot.patch
+          git diff --check
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: ${{ env.RUSTC_PIN }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install build and display dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get -o Acquire::Retries=3 install -y -qq libasound2-dev libudev-dev pkg-config \
+            mesa-vulkan-drivers libvulkan1 xvfb xauth python3-pil libxkbcommon-x11-0 libx11-xcb1 \
+            libxcursor1 libxi6 libxrandr2
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: linux-${{ runner.arch }}-rust-${{ env.RUSTC_PIN }}-depot-deps-${{ hashFiles('horizon/Cargo.lock') }}
+          restore-keys: |
+            linux-${{ runner.arch }}-rust-${{ env.RUSTC_PIN }}-depot-deps-
+      - name: Test the Horizon client and build the four fixture executables
+        working-directory: horizon
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/out-plain"
+          mkdir -p "$evidence"
+          cargo test --locked -p horizon-client --lib >"$evidence/client-unit.log" 2>&1
+          cargo test --locked -p horizon-port-pack --lib >"$evidence/porter-unit.log" 2>&1
+          cargo test --locked -p horizon-client --bin horizon-client create_depot_only_consumes_top_clicks \
+            >"$evidence/depot-control-unit.log" 2>&1
+          export HORIZON_VERSION="ci-${GITHUB_SHA:0:12}"
+          cargo build --locked --profile fast -p horizon-client --bin horizon-client --bin horizon-ctl \
+            -p horizon-prepare --bin horizon-prepare -p horizon-port-pack --bin horizon-port-pack \
+            >"$evidence/build.log" 2>&1
+      - name: Prepare the locked Create content
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/out-plain"
+          python3 -B native_depot_gameplay.py "$GITHUB_WORKSPACE/horizon" \
+            "$RUNNER_TEMP/create-depot/input" "$evidence" --prepare >"$evidence/prepare-driver.log" 2>&1
+      - name: Play the native Depot saving and retrieval scenario
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/out-plain"
+          xvfb-run -a -s '-screen 0 1280x720x24' /usr/bin/python3 -B \
+            native_depot_gameplay.py "$GITHUB_WORKSPACE/horizon" \
+            "$RUNNER_TEMP/create-depot/input" "$evidence" >"$evidence/native-depot-driver.log" 2>&1
+          test -s "$evidence/native-depot-gameplay-proof.json"
+          test -s "$evidence/01-native-depot-rejoined.png"
+      - name: Encrypt the native Depot proof and diagnostics
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+          cat >"$RUNNER_TEMP/shots-recipient.pem" <<'PEM'
+          -----BEGIN CERTIFICATE-----
+          MIIEFzCCAn+gAwIBAgIUWkAYY06KJXkGzbncuY1Khsb1BrgwDQYJKoZIhvcNAQEL
+          BQAwGzEZMBcGA1UEAwwQaG9yaXpvbi1zdGFuZC1jaTAeFw0yNjExMjYyMzQ4MjZa
+          Fw0yNzAxMjUyMzQ4MjZaMBsxGTAXBgNVBAMMEGhvcml6b24tc3RhbmQtY2kwggGi
+          MA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQC22uLyM+PVeHXkQXlQlnnMQKSj
+          5sPAJD6PSOjcx0ETPYwLl+hDUKYQ6vl3PQInKi4usZFs0SKXQq67i4uC2TZ+VP2u
+          NsFUe5B2894HA5EcGVts/XvFNblMniQuWgsf+dohjcdzDU6EiVfk4NONlH1dG73V
+          swmkRXrwNMvq/LaQdQT26bj0hWuBNGEmA8UdhVmZnz4vu9jA/T5+n5gmfpEfby2U
+          2zeGpBXL3XSsAxNJMN7oQZvflLyLJGhx/Lna5aVEoP2rrSg4eMZ4AJkRiBMTqsYo
+          E3DgHIKDGCHgeGojdC2qnTswQtpjvLItOm0u3dYmsrq4hmvmixktKIPzvl4eQGTy
+          MWgrzNY/PrdP0VKiHZ2sH2kraaymf9h5qVjGeDGbES7TH7bU2k4ulhQUQrJIaJup
+          VgA0lsmNDuJKeNzkYnkpYgvYGBurI1SbYCnelrrptowrfPcKq0dpJVh4J2dI82Ge
+          Vb0DK9BxtjJgz7axbh9Tom7dCWLhL3cnOsQEQGMCAwEAAaNTMFEwHQYDVR0OBBYE
+          FLYlLEl/aBSmAf1mUzotY2bKwYMpMB8GA1UdIwQYMBaAFLYlLEl/aBSmAf1mUzot
+          Y2bKwYMpMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAHZYlUI3
+          Z1KFuy+cVl/C+gh8jsJcsmuc+pqh2RAyRMqKAnzQcH5AInMFnP15yegMvp/YOFZz
+          MDDWxARBm/z3PE1CJJwuop5pXfckbxLAAfEtXYDzQnGM8fhEDuxlFxEIqKlo4xwR
+          fFsPqWYT5PsbCx0gL6YVAI6pXQdTwqG+tIXGImY3l1jXJsaT+S2CUrm9liO+1HKd
+          n42SJjUgZJHgOZ5UJno7pGOZdG3FbMEckPE9O6XQgPYu0uiVcNIAxeo5kwyIlreQ
+          tuLY4BbGSZ5kxGCKx28JapjK/C0+ZcTAkgmuRdT/+H7jeuI3//UdhYuMcVMGkcRF
+          Ws/TixwCb3200lwDbesC4kIdydpakZGfHC3rhHdRMaQXMYAXIEPPqf1p0r7lDpv5
+          cISlAgXvbTufb4tjQFYVV1fzKuL2X+ny0H3I0FMrUkstxtiGlxwqJmR2dRGWSexk
+          hoJ9zwBTc3ofi7p8Nzsdz18L+OF9Cq8L0bU780Y6DC6v2mTDjokc1UykOg==
+          -----END CERTIFICATE-----
+          PEM
+          mkdir -p "$RUNNER_TEMP/out-plain" "$RUNNER_TEMP/out"
+          tar -czf "$RUNNER_TEMP/shots-proof.tgz" -C "$RUNNER_TEMP" out-plain
+          openssl cms -encrypt -aes-256-gcm -binary -in "$RUNNER_TEMP/shots-proof.tgz" \
+            -outform DER -out "$RUNNER_TEMP/out/stand.tgz.der" "$RUNNER_TEMP/shots-recipient.pem"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: horizon-native-depot-encrypted
+          path: ${{ runner.temp }}/out/stand.tgz.der
+          retention-days: 3
+          if-no-files-found: error
