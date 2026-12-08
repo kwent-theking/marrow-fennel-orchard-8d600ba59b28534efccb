@@ -180,7 +180,7 @@ def combat_damage(ctl, wait, expected_source, initial_tick):
         after = ctl('simulation')['game_time']
         report = ctl('hurtlog')
         lower = after
-        hits = [hit for entry in report['players'] if entry['name'] == 'host'
+        hits = [hit for entry in report['players']
                 for hit in entry['hurts'] if hit['taken'] > 0]
         if any(hit['source'] != expected_source for hit in hits):
             raise RuntimeError(f'Unrelated or incorrect damage during the survival encounter: {hits}')
