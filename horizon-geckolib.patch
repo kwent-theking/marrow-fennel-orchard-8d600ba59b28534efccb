@@ -11206,7 +11206,7 @@ index 0000000..9e85379
 +    }
 +}
 diff --git a/crates/horizon-client/src/mobs/gecko/controller.rs b/crates/horizon-client/src/mobs/gecko/controller.rs
-index dda8679..570f0d8 100644
+index dda8679..9508753 100644
 --- a/crates/horizon-client/src/mobs/gecko/controller.rs
 +++ b/crates/horizon-client/src/mobs/gecko/controller.rs
 @@ -3,7 +3,10 @@
@@ -11216,7 +11216,7 @@ index dda8679..570f0d8 100644
 -use super::molang::MolangContext;
 +use super::{
 +    molang::{MolangContext, MolangVariables, ScopedMolangContext},
-+    profiles::{ActiveClip, Frame, Traversal},
++    profiles::{ActiveClip, Frame, SampleCache, Traversal},
 +};
  use crate::mobs::{Mob, anim::State, living::wrap};
  use std::{
@@ -11238,6 +11238,15 @@ index dda8679..570f0d8 100644
              Role::Death => &["death", "die", "dead"],
              Role::Fly => &["fly", "flying", "glide", "gliding"],
              Role::Run => &["run", "running", "sprint"],
+@@ -63,7 +67,7 @@ pub struct Intent {
+ }
+ 
+ /// One frame's readings of a mob, the source of every Molang query.
+-#[derive(Clone, Copy, Debug, Default)]
++#[derive(Clone, Copy, Debug, Default, PartialEq)]
+ pub struct Snapshot {
+     pub age_ticks: f32,
+     /// Limb speed (`State::speed`), 0 to 1.
 @@ -179,20 +183,34 @@ fn first_sighting(name: &str) -> bool {
          .get_or_init(Mutex::default)
          .lock()
@@ -11286,13 +11295,14 @@ index dda8679..570f0d8 100644
      current: Option<Playing>,
      previous: Option<Playing>,
      blend_start: f32,
-@@ -263,15 +282,26 @@ pub struct Controller {
+@@ -263,15 +282,39 @@ pub struct Controller {
      last_age: f32,
      delta_seconds: f32,
      seen: Option<Instant>,
 +    variables: MolangVariables,
 +    event_position: Option<f32>,
 +    closing: Option<Traversal>,
++    cached: Option<SampleCache>,
  }
  
  impl Controller {
@@ -11304,9 +11314,21 @@ index dda8679..570f0d8 100644
 +        }
 +    }
 +
++    fn sample(&mut self, file: &AnimationFile, snapshot: &Snapshot) -> Frame {
++        if let Some(frame) = self.cached.as_ref().and_then(|cached| cached.replay(file, snapshot)) {
++            self.seen = Some(Instant::now());
++            return frame;
++        }
++        self.advance(file, snapshot);
++        let frame = self.frame(file, snapshot);
++        self.cached = Some(SampleCache::new(file, snapshot, &frame));
++        frame
++    }
++
      /// Moves the controller to `snapshot`'s moment: picks the clip, starts a
      /// transition when it changes.
      pub fn advance(&mut self, file: &AnimationFile, snapshot: &Snapshot) {
++        self.cached = None;
          let age = snapshot.age_ticks;
          if age < self.last_age - 1.0 {
 -            *self = Self::default();
@@ -11314,7 +11336,7 @@ index dda8679..570f0d8 100644
          }
          if age > self.last_age {
              self.delta_seconds = (age - self.last_age).min(TICKS_PER_SECOND) / TICKS_PER_SECOND;
-@@ -312,7 +342,20 @@ impl Controller {
+@@ -312,7 +355,20 @@ impl Controller {
              return;
          };
          if self.current.as_ref().is_none_or(|p| p.name != name) {
@@ -11335,7 +11357,7 @@ index dda8679..570f0d8 100644
              self.blend_start = age;
              self.current = Some(Playing {
                  name,
-@@ -343,6 +386,7 @@ impl Controller {
+@@ -343,6 +399,7 @@ impl Controller {
                  DEFAULT_DELTA_SECONDS
              },
          };
@@ -11343,7 +11365,7 @@ index dda8679..570f0d8 100644
          let age = snapshot.age_ticks;
          let sample = |playing: &Playing| {
              let clip = file.clips.get(&playing.name)?;
-@@ -357,6 +401,42 @@ impl Controller {
+@@ -357,6 +414,42 @@ impl Controller {
              None => current,
          }
      }
@@ -11386,7 +11408,7 @@ index dda8679..570f0d8 100644
  }
  
  /// `from` mixed into `to`: weight 0 is `from`, 1 is `to`; a bone only one
-@@ -391,19 +471,37 @@ static CONTROLLERS: OnceLock<Mutex<HashMap<u32, Controller>>> = OnceLock::new();
+@@ -391,19 +484,36 @@ static CONTROLLERS: OnceLock<Mutex<HashMap<u32, Controller>>> = OnceLock::new();
  
  /// Poses mob `id` from its clips for this frame, advancing its controller.
  pub fn pose(id: u32, clips: &AnimationFile, snapshot: &Snapshot) -> Vec<(String, BoneSample)> {
@@ -11419,8 +11441,7 @@ index dda8679..570f0d8 100644
 -    controller.pose(clips, snapshot)
 +    }
 +    let controller = controllers.entry(id).or_insert_with(|| Controller::new(id));
-+    controller.advance(clips, snapshot);
-+    controller.frame(clips, snapshot)
++    controller.sample(clips, snapshot)
 +}
 +
 +pub(super) fn forget(id: u32) {
@@ -11436,7 +11457,7 @@ index dda8679..570f0d8 100644
  }
  
  #[cfg(test)]
-@@ -570,6 +668,19 @@ mod tests {
+@@ -570,6 +680,19 @@ mod tests {
          assert_eq!(picked(&file, moving).as_deref(), Some("walk_loop"));
      }
  
@@ -11456,7 +11477,7 @@ index dda8679..570f0d8 100644
      #[test]
      fn blend_midpoint_is_halfway_between_clips() {
          let a = [("a".to_owned(), BoneSample::default())];
-@@ -606,6 +717,36 @@ mod tests {
+@@ -606,6 +729,36 @@ mod tests {
          assert!(ctl.previous.is_none());
      }
  
@@ -11468,12 +11489,10 @@ index dda8679..570f0d8 100644
 +        ]);
 +        let mut controller = Controller::default();
 +        let swing = Snapshot { swing: 0.5, ..at(0.0) };
-+        controller.advance(&file, &swing);
-+        controller.frame(&file, &swing);
++        controller.sample(&file, &swing);
 +
 +        let finished = at(20.0);
-+        controller.advance(&file, &finished);
-+        let frame = controller.frame(&file, &finished);
++        let frame = controller.sample(&file, &finished);
 +        assert_eq!(frame.active[0].clip, "animation.m.idle");
 +        let attack = &frame.events[0];
 +        assert_eq!(attack.clip, "animation.m.attack");
@@ -11487,7 +11506,9 @@ index dda8679..570f0d8 100644
 +            |_| count += 1,
 +        );
 +        assert_eq!(count, 1);
-+        assert!(controller.frame(&file, &finished).events.is_empty());
++        let repeated = controller.sample(&file, &finished);
++        assert_eq!(repeated.samples, frame.samples);
++        assert!(repeated.events.is_empty());
 +    }
 +
      #[test]
@@ -13848,10 +13869,10 @@ index 0000000..1a539c1
 +}
 diff --git a/crates/horizon-client/src/mobs/gecko/profiles.rs b/crates/horizon-client/src/mobs/gecko/profiles.rs
 new file mode 100644
-index 0000000..8e56698
+index 0000000..58ffd73
 --- /dev/null
 +++ b/crates/horizon-client/src/mobs/gecko/profiles.rs
-@@ -0,0 +1,893 @@
+@@ -0,0 +1,939 @@
 +//! Data-driven Gecko animation controllers for carried mob content.
 +#[path = "profiles_builtin.rs"]
 +mod builtin;
@@ -14031,10 +14052,40 @@ index 0000000..8e56698
 +    pub looping: bool,
 +}
 +
++#[derive(Clone, Debug)]
 +pub(super) struct ActiveClip {
 +    pub controller: String,
 +    pub clip: String,
 +    pub seconds: f32,
++}
++
++/// Molang assignments and cues belong to the first evaluation of a snapshot.
++#[derive(Clone, Debug)]
++pub(super) struct SampleCache {
++    snapshot: Snapshot,
++    file_address: usize,
++    samples: Vec<(String, BoneSample)>,
++    active: Vec<ActiveClip>,
++}
++
++impl SampleCache {
++    pub(super) fn new(file: &AnimationFile, snapshot: &Snapshot, frame: &Frame) -> Self {
++        Self {
++            snapshot: *snapshot,
++            file_address: std::ptr::from_ref(file).addr(),
++            samples: frame.samples.clone(),
++            active: frame.active.clone(),
++        }
++    }
++
++    pub(super) fn replay(&self, file: &AnimationFile, snapshot: &Snapshot) -> Option<Frame> {
++        (self.snapshot == *snapshot && self.file_address == std::ptr::from_ref(file).addr())
++            .then(|| Frame {
++                samples: self.samples.clone(),
++                active: self.active.clone(),
++                events: Vec::new(),
++            })
++    }
 +}
 +
 +fn new_serial() -> u64 {
@@ -14481,6 +14532,7 @@ index 0000000..8e56698
 +    seen: Instant,
 +    controllers: Vec<ControllerState>,
 +    variables: MolangVariables,
++    cached: Option<SampleCache>,
 +}
 +
 +impl EntityState {
@@ -14492,10 +14544,16 @@ index 0000000..8e56698
 +            seen: Instant::now(),
 +            controllers: (0..profile.controllers.len()).map(|_| ControllerState::default()).collect(),
 +            variables: MolangVariables::with_seed(u64::from(id)),
++            cached: None,
 +        }
 +    }
 +
 +    fn frame(&mut self, profile: &Profile, file: &AnimationFile, snapshot: &Snapshot) -> Frame {
++        self.seen = Instant::now();
++        if let Some(frame) = self.cached.as_ref().and_then(|cached| cached.replay(file, snapshot)) {
++            return frame;
++        }
++        self.cached = None;
 +        let age = snapshot.age_ticks;
 +        if self.age.is_some_and(|previous| age + 1.0 < previous) {
 +            *self = Self::new(profile, self.id);
@@ -14504,7 +14562,6 @@ index 0000000..8e56698
 +            ((age - previous) / TICKS_PER_SECOND).clamp(0.0, 1.0)
 +        });
 +        self.age = Some(age);
-+        self.seen = Instant::now();
 +        let query = MobQueries { snapshot, delta_seconds };
 +        let scoped = ScopedMolangContext::new(&query, &self.variables);
 +        let mut frame = Frame::default();
@@ -14513,6 +14570,7 @@ index 0000000..8e56698
 +            controller.render(config, file, snapshot, &scoped, &mut merged, &mut frame);
 +        }
 +        frame.samples = merged.into_iter().map(|(name, value)| (name, value.sample)).collect();
++        self.cached = Some(SampleCache::new(file, snapshot, &frame));
 +        frame
 +    }
 +}
@@ -14559,8 +14617,9 @@ index 0000000..8e56698
 +        return false;
 +    };
 +    let mut entities = locked(&ENTITIES);
-+    entity(&mut entities, id, profile).controllers[index].pending =
-+        Some(TriggerCommand::Start(trigger.to_owned()));
++    let state = entity(&mut entities, id, profile);
++    state.cached = None;
++    state.controllers[index].pending = Some(TriggerCommand::Start(trigger.to_owned()));
 +    true
 +}
 +
@@ -14572,13 +14631,14 @@ index 0000000..8e56698
 +    let Some(state) = entities.get_mut(&id).filter(|state| state.serial == profile.serial) else {
 +        return false;
 +    };
-+    let state = &mut state.controllers[index];
-+    if !matches!(&state.pending, Some(TriggerCommand::Start(_)))
-+        && !state.playback.as_ref().is_some_and(|p| matches!(&p.source, Source::Trigger(_)))
++    let controller = &mut state.controllers[index];
++    if !matches!(&controller.pending, Some(TriggerCommand::Start(_)))
++        && !controller.playback.as_ref().is_some_and(|p| matches!(&p.source, Source::Trigger(_)))
 +    {
 +        return false;
 +    }
-+    state.pending = Some(TriggerCommand::Stop);
++    controller.pending = Some(TriggerCommand::Stop);
++    state.cached = None;
 +    true
 +}
 +
@@ -14664,7 +14724,9 @@ index 0000000..8e56698
 +        assert!(trigger(id, &profile, "upper", "spell"));
 +        assert_eq!(pose(id, &profile, &file, &at(31.0)).active[0].clip, "ready");
 +        assert!(trigger(id, &profile, "upper", "spell"));
-+        assert_eq!(pose(id, &profile, &file, &at(32.0)).events[0].from_seconds, None);
++        assert_eq!(pose(id, &profile, &file, &at(31.0)).events[0].from_seconds, None);
++        assert!(stop_trigger(id, &profile, "upper"));
++        assert!(pose(id, &profile, &file, &at(31.0)).active.is_empty());
 +        forget(id);
 +        assert!(pose(id, &profile, &file, &at(33.0)).active.is_empty());
 +        forget(id);
@@ -14727,7 +14789,12 @@ index 0000000..8e56698
 +        let first = a.frame(&profile, &file, &at(1.0)).samples[0].1;
 +        assert_eq!(first.rotation_deg[0], 1.0);
 +        assert_eq!(first.position[0], 1.0);
-+        assert_eq!(a.frame(&profile, &file, &at(2.0)).samples[0].1.position[0], 2.0);
++        let repeated = a.frame(&profile, &file, &at(1.0));
++        assert_eq!(repeated.samples[0].1, first);
++        assert!(repeated.events.is_empty());
++        let changed = Snapshot { health: 6.0, ..at(1.0) };
++        assert_eq!(a.frame(&profile, &file, &changed).samples[0].1.position[0], 2.0);
++        assert_eq!(a.frame(&profile, &file, &at(2.0)).samples[0].1.position[0], 3.0);
 +        assert_eq!(b.frame(&profile, &file, &at(2.0)).samples[0].1.position[0], 1.0);
 +    }
 +
