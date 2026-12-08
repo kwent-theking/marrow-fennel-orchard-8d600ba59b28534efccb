@@ -216,6 +216,32 @@ def scene(ctl, wait, console, boss, player_at, evidence, log):
             'guest_hit_window': hit_window, 'rendered_animation': playback}
 
 
+def held_geometry(ctl, wait, console, evidence, log):
+    models = {}
+    for item, posed in (('earthrend_gauntlet', True), ('sculptor_staff', False)):
+        offset = log.stat().st_size
+        console.reply(f'item replace entity {GUEST} weapon.mainhand with {MOD}:{item}')
+
+        def trace():
+            with log.open('rb') as stream:
+                stream.seek(offset)
+                for line in stream:
+                    _, marker, payload = line.partition(b'gecko_held_item ')
+                    if not marker or not payload.endswith(b'\n'):
+                        continue
+                    sample = json.loads(payload)
+                    if (sample['texture'] == f'{MOD}:item/{item}'
+                            and sample['display'] == 'firstperson_righthand'
+                            and sample['quads'] > 0 and (not posed or sample['posed_bones'] > 0)):
+                        return sample
+            return None
+
+        models[item] = wait(f'{item}-rendered-held-geometry', trace, bool, 15)
+        ctl('screenshot', evidence / f'{PREFIX}-{item}.png', timeout=45)
+    console.reply(f'clear {GUEST}')
+    return models
+
+
 def play(ctl, wait, console, address, evidence, log):
     ready = wait('joined', lambda: ctl('status', timeout=5), lambda value: (
         value['screen'] == 'playing' and value['player'] is not None
@@ -232,6 +258,7 @@ def play(ctl, wait, console, address, evidence, log):
         write_json(evidence / f'{PREFIX}-{boss}-proof.json', bosses[boss])
     if len({proof['entity_id'] for proof in bosses.values()}) != len(ENCOUNTERS):
         raise RuntimeError('Dedicated encounters did not track distinct server entity IDs')
+    models = held_geometry(ctl, wait, console, evidence, log)
 
     def remote_ctl(*args, timeout=15):
         if args[0] == 'command':
@@ -241,7 +268,7 @@ def play(ctl, wait, console, address, evidence, log):
         return ctl(*args, timeout=timeout)
 
     generic = gecko.run_scene(remote_ctl, wait, log, evidence / 'network-controllers')
-    return bosses, generic
+    return bosses, models, generic
 
 
 def main():
@@ -292,7 +319,7 @@ def main():
                                         predicate, timeout, interval=interval)
 
                 try:
-                    bosses, generic = play(ctl, wait, console, address, args.evidence, guest_log)
+                    bosses, models, generic = play(ctl, wait, console, address, args.evidence, guest_log)
                 finally:
                     stop_process(client)
         finally:
@@ -304,7 +331,7 @@ def main():
                     stop_process(server)
     write_json(args.evidence / f'{PREFIX}-proof.json', {
         'simulation': 'horizon-dedicated-loopback', 'guest': GUEST, 'bosses': bosses,
-        'guest_geckolib_controllers': generic, 'controller_assets': provenance,
+        'guest_held_models': models, 'guest_geckolib_controllers': generic, 'controller_assets': provenance,
         'binary_sha256': sha256(client_binary), 'actions_commit': os.environ['GITHUB_SHA'],
     })
 

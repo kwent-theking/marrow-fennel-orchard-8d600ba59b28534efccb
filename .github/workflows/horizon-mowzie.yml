@@ -145,6 +145,9 @@ jobs:
             test -s "$evidence/mowzie-network-$boss.png"
             test -s "$evidence/mowzie-network-$boss-proof.json"
           done
+          for item in earthrend_gauntlet sculptor_staff; do
+            test -s "$evidence/mowzie-network-$item.png"
+          done
       - name: Verify the same candidate binary ran the singleplayer and dedicated encounters
         run: |
           set -euo pipefail
@@ -172,6 +175,8 @@ jobs:
           if network["simulation"] != "horizon-dedicated-loopback" or len(
                   network["guest_geckolib_controllers"]["casts"]) != 2:
               raise SystemExit("Dedicated multiplayer did not prove both guest GeckoLib casts")
+          if set(network["guest_held_models"]) != {"earthrend_gauntlet", "sculptor_staff"}:
+              raise SystemExit("Dedicated multiplayer did not prove both carried GeckoLib models")
           PYTHON
       - name: Encrypt Mowzie gameplay proof and diagnostics
         if: ${{ always() }}
