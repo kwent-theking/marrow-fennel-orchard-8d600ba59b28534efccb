@@ -15753,10 +15753,10 @@ index 8b4eb81..cfe7e17 100644
              geo: geos,
 diff --git a/crates/horizon-client/src/mobs/mowzie_ai.rs b/crates/horizon-client/src/mobs/mowzie_ai.rs
 new file mode 100644
-index 0000000..6a310a1
+index 0000000..c8d7e7c
 --- /dev/null
 +++ b/crates/horizon-client/src/mobs/mowzie_ai.rs
-@@ -0,0 +1,505 @@
+@@ -0,0 +1,525 @@
 +//! Server-side combat timing for the four 0704 Mowzie's Mobs bosses.
 +
 +pub const FROSTMAW: &str = "mowziesmobs:frostmaw";
@@ -16012,9 +16012,8 @@ index 0000000..6a310a1
 +            self.enter(State::Dead, 0);
 +            return self.output(false, false, input.distance, None);
 +        }
-+        let visible = input.target_visible
-+            && input.distance.is_finite()
-+            && (0.0..=self.profile.aggro).contains(&input.distance);
++        let target_present = (0.0..=self.profile.aggro).contains(&input.distance);
++        let visible = input.target_visible && target_present;
 +        self.quiet_ticks = if visible || input.provoked { 0 } else { self.quiet_ticks.saturating_add(1) };
 +
 +        if self.profile.kind == Kind::Sculptor && input.provoked && !self.provoked_last_tick {
@@ -16060,7 +16059,10 @@ index 0000000..6a310a1
 +            State::Strike(attack) => self.enter(State::Recovery(attack), attack.spec().recovery),
 +            State::Dead => {}
 +        }
-+        let walk = visible && self.state == State::Idle && self.should_approach(input.distance);
++        let search = !visible && self.profile.kind != Kind::Umvuthi && self.engaged();
++        let walk = target_present
++            && self.state == State::Idle
++            && (search || self.should_approach(input.distance));
 +        self.output(walk, visible, input.distance, self.strike_elapsed())
 +    }
 +
@@ -16201,6 +16203,24 @@ index 0000000..6a310a1
 +                assert!(!controller.tick(input).vulnerable);
 +            }
 +        }
++    }
++
++    #[test]
++    fn frostmaw_pursues_an_obscured_target_without_striking_through_a_wall() {
++        let profile = Profile::for_entity(FROSTMAW).unwrap();
++        let mut controller = Controller::new(profile);
++        let mut input = target(profile, 8.0);
++        assert_eq!(controller.tick(input).state, State::Waking);
++        for _ in 0..31 {
++            controller.tick(input);
++        }
++        input.target_visible = false;
++        let idle = controller.tick(input);
++        assert_eq!(idle.state, State::Idle);
++        assert!(idle.walk);
++        assert!(idle.impact.is_none());
++        input.distance = f64::INFINITY;
++        assert!(!controller.tick(input).walk);
 +    }
 +
 +    #[test]
