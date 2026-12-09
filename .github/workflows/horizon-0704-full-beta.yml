@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   HORIZON_BASE_SHA: dadcba5bd1b839a942b01b864ef157eb5c7070ca
-  HORIZON_PATCH_SHA256: __SOURCE_SHA256__
+  HORIZON_PATCH_SHA256: 3692ac9f54ea3042cbf8df60a7521e52dc7f8711aecf0bf31696be3f9497f5e8
   RUSTC_PIN: '1.100.1'
   CARGO_BUILD_JOBS: '2'
   CARGO_INCREMENTAL: '0'
@@ -96,6 +96,15 @@ jobs:
           for output in full-0704-integrated-report.json full-0704-creative.png full-0704-world.png; do
             test -s "$evidence/$output"
           done
+      - name: Join a dedicated Horizon server with the same 0704 profile
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/out-plain"
+          xvfb-run -a -s '-screen 0 1280x720x24' /usr/bin/python3 -B full_0704_gameplay.py \
+            "$GITHUB_WORKSPACE/horizon" "$RUNNER_TEMP/full-0704/prepared" "$evidence" --mode dedicated \
+            >"$evidence/full-0704-dedicated-driver.log" 2>&1
+          test -s "$evidence/full-0704-dedicated-report.json"
       - name: Encrypt full 0704 gameplay proof and diagnostics
         if: ${{ always() }}
         run: |
