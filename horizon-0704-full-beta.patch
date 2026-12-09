@@ -342,7 +342,7 @@ index 589e75f..c537394 100644
      };
      (id, data.filter(|_| op).cloned())
 diff --git a/crates/horizon-client/src/content_identity.rs b/crates/horizon-client/src/content_identity.rs
-index 9ba4ff8..fc61732 100644
+index 9ba4ff8..6b5c153 100644
 --- a/crates/horizon-client/src/content_identity.rs
 +++ b/crates/horizon-client/src/content_identity.rs
 @@ -1,4 +1,5 @@
@@ -438,7 +438,7 @@ index 9ba4ff8..fc61732 100644
  fn hash_facts(bytes: &[u8]) -> Result<[u8; 32], String> {
      let facts: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
      let states = facts
-@@ -45,7 +104,124 @@ fn hash_facts(bytes: &[u8]) -> Result<[u8; 32], String> {
+@@ -45,7 +104,129 @@ fn hash_facts(bytes: &[u8]) -> Result<[u8; 32], String> {
  
  #[cfg(test)]
  mod tests {
@@ -507,29 +507,34 @@ index 9ba4ff8..fc61732 100644
 +            br#"{"states":[[0,0,0,0,"minecraft:stone"]]}"#,
 +        )
 +        .unwrap();
-+        let [gauntlet, lich, missile] = crate::mobs::native_boss::ENTITY_IDS;
-+        let report = |missile_id| {
++        let [gauntlet, lich, missile, blossom] = crate::mobs::native_boss::ENTITY_IDS;
++        let report = |blossom_id| {
 +            let registries = serde_json::json!({
 +                "minecraft:entity_type": { "entries": {
 +                    (gauntlet): { "protocol_id": 170 },
 +                    (lich): { "protocol_id": 171 },
-+                    (missile): { "protocol_id": missile_id },
++                    (missile): { "protocol_id": 172 },
++                    (blossom): { "protocol_id": blossom_id },
 +                } }
 +            });
 +            fs::write(scratch.join("registries.json"), registries.to_string()).unwrap();
 +            invalidate(&scratch);
 +        };
-+        report(172);
++        report(173);
 +        fs::write(scratch.join(ENTITY_MARKER), gauntlet).unwrap();
 +        let legacy = identity(&scratch).unwrap();
 +        fs::write(scratch.join(ENTITY_MARKER), format!("{gauntlet}\n")).unwrap();
 +        invalidate(&scratch);
 +        assert_eq!(identity(&scratch).unwrap(), legacy);
-+        fs::write(scratch.join(ENTITY_MARKER), format!("{gauntlet}\n{lich}\n{missile}")).unwrap();
++        fs::write(
++            scratch.join(ENTITY_MARKER),
++            crate::mobs::native_boss::ENTITY_IDS.join("\n"),
++        )
++        .unwrap();
 +        invalidate(&scratch);
 +        let all = identity(&scratch).unwrap();
 +        assert_ne!(all, legacy);
-+        report(173);
++        report(174);
 +        assert_ne!(identity(&scratch).unwrap(), all);
 +        fs::remove_dir_all(scratch).unwrap();
 +    }
@@ -903,7 +908,7 @@ index fbb1363..7ed8357 100644
      // target come back with the mob.
      if persistent_anger(m.species()) {
 diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
-index 5d11854..3a9481b 100644
+index 5d11854..bb96c8d 100644
 --- a/crates/horizon-client/src/game.rs
 +++ b/crates/horizon-client/src/game.rs
 @@ -43,6 +43,10 @@ mod creaking;
@@ -1372,7 +1377,7 @@ index 5d11854..3a9481b 100644
              native_shaders: Default::default(),
              sky_darken_memo: Default::default(),
              persist: Default::default(),
-@@ -16137,8 +16288,28 @@ fn load_world_rest(
+@@ -16137,8 +16288,29 @@ fn load_world_rest(
          horizon_client::mobs::gecko::load(root);
          horizon_client::mobs::modded::load();
          horizon_client::player_anim::load(root);
@@ -1391,6 +1396,7 @@ index 5d11854..3a9481b 100644
 +                let kind = match id {
 +                    native_boss::GAUNTLET => native_boss::gauntlet_type(&template),
 +                    native_boss::LICH => native_boss::lich_type(&template),
++                    native_boss::VOID_BLOSSOM => native_boss::void_blossom_type(&template),
 +                    _ => match horizon_client::mobs::mowzie_native::mob_type(&template, id) {
 +                        Some(kind) => kind,
 +                        None => continue,
@@ -1403,7 +1409,7 @@ index 5d11854..3a9481b 100644
              .into_iter()
              .map(|(k, v)| (k, Arc::new(v)))
              .collect()
-@@ -16150,6 +16321,8 @@ fn load_world_rest(
+@@ -16150,6 +16322,8 @@ fn load_world_rest(
          transformers,
          providers,
          block_entity_render,
@@ -6692,7 +6698,7 @@ index 18af808..bd4177e 100644
          } else if let Some(b) = self.boats.iter().find(|b| b.id == id) {
              b.entity_type()
 diff --git a/crates/horizon-client/src/game/remote.rs b/crates/horizon-client/src/game/remote.rs
-index c996b59..fadf7a2 100644
+index c996b59..d358593 100644
 --- a/crates/horizon-client/src/game/remote.rs
 +++ b/crates/horizon-client/src/game/remote.rs
 @@ -6,6 +6,7 @@
@@ -6887,12 +6893,12 @@ index c996b59..fadf7a2 100644
      /// `recreateFromPacket`: yRot and xRot from the packet, the body and head
      /// both at its head yaw (LivingEntity).
      fn spawn_entity(&mut self, id: i32, kind: &str, position: [f64; 3], rotation: [f32; 3]) {
-+        use horizon_client::mobs::native_boss::{BLUE_FIREBALL, GAUNTLET, LICH};
++        use horizon_client::mobs::native_boss::{BLUE_FIREBALL, ENTITY_IDS};
          let [yaw, pitch, head] = rotation;
          let at = Vec3::new(position[0], position[1], position[2]);
 +        let translated_server = self.remote_uses_1211();
 +        let translated = translated_server
-+            && (matches!(kind, GAUNTLET | LICH | BLUE_FIREBALL)
++            && (ENTITY_IDS.contains(&kind)
 +                || horizon_client::mobs::mowzie_native::ENTITY_IDS.contains(&kind));
          let mob_type = if kind == "minecraft:player" {
              self.remote.as_ref().and_then(|r| r.player_type.clone())
@@ -11884,7 +11890,7 @@ index 07a17ae..aa8a94e 100644
  pub mod nav;
  pub mod nether;
 diff --git a/crates/horizon-client/src/mobs/ai.rs b/crates/horizon-client/src/mobs/ai.rs
-index 082fea8..a2c5d6b 100644
+index 082fea8..458c781 100644
 --- a/crates/horizon-client/src/mobs/ai.rs
 +++ b/crates/horizon-client/src/mobs/ai.rs
 @@ -43,6 +43,8 @@ pub struct Ai {
@@ -11906,18 +11912,19 @@ index 082fea8..a2c5d6b 100644
      // Raider subclasses call super.registerGoals() first.
      super::raider::register(m);
      match family(m.species()) {
-@@ -492,7 +497,9 @@ pub fn tick(
+@@ -492,7 +497,10 @@ pub fn tick(
      if m.species() == Species::Rabbit {
          super::rabbit::base_tick(m);
      }
 -    if m.death_time >= super::creaking::death_limit(m) {
 +    let death_limit = super::mowzie_native::death_limit(m)
++        .or_else(|| super::native_boss::death_limit(m))
 +        .unwrap_or_else(|| super::creaking::death_limit(m));
 +    if m.death_time >= death_limit {
          // Creaking.tickDeath: a heart's creaking crumbles away.
          if super::creaking::is_creaking(m) && super::creaking::tearing_down(m) {
              super::creaking::tear_down(m, events);
-@@ -1212,6 +1219,22 @@ fn server_ai_step(
+@@ -1212,6 +1220,22 @@ fn server_ai_step(
      events: &mut Vec<MobEvent>,
  ) {
      m.ai.no_action_time += 1;
@@ -11940,7 +11947,7 @@ index 082fea8..a2c5d6b 100644
      // A happy ghast set up for its age (ageBoundaryReached runs at once).
      if m.species() == Species::HappyGhast {
          super::happy_ghast::ensure_setup(m);
-@@ -1792,6 +1815,9 @@ pub fn walk_target_value(m: &Mob, w: &MobWorld, p: [i32; 3]) -> f32 {
+@@ -1792,6 +1816,9 @@ pub fn walk_target_value(m: &Mob, w: &MobWorld, p: [i32; 3]) -> f32 {
  }
  /// Species damage filters (LivingEntity.hurtServer overrides).
  pub fn accepts_damage(m: &mut Mob, source: &Damage, _amount: f32) -> bool {
@@ -11950,7 +11957,7 @@ index 082fea8..a2c5d6b 100644
      match m.species() {
          // Allay.hurtServer: its liked player cannot hurt it.
          Species::Allay if m.extra.tame && source.attacker == Some(Who::Player) => false,
-@@ -1830,6 +1856,7 @@ pub fn accepts_damage(m: &mut Mob, source: &Damage, _amount: f32) -> bool {
+@@ -1830,6 +1857,7 @@ pub fn accepts_damage(m: &mut Mob, source: &Damage, _amount: f32) -> bool {
  /// Reactions after taking damage (sounds, anger).
  pub fn after_hurt(m: &mut Mob, source: &Damage) {
      m.ai.no_action_time = 0;
@@ -11970,6 +11977,37 @@ index 242fe52..d4a53f9 100644
      pub attack_anim: f32,
      pub attack_anim_o: f32,
      pub flap: f32,
+diff --git a/crates/horizon-client/src/mobs/drops.rs b/crates/horizon-client/src/mobs/drops.rs
+index ca0a90f..6176911 100644
+--- a/crates/horizon-client/src/mobs/drops.rs
++++ b/crates/horizon-client/src/mobs/drops.rs
+@@ -431,17 +431,21 @@ pub fn die(m: &mut Mob, d: &Death, sequences: &mut RandomSequences) -> (Vec<Drop
+         .flatten();
+     let drops_loot = d.mob_drops && (is_monster(s) || !m.is_baby());
+     if drops_loot {
+-        let table = format!(
+-            "minecraft:entities/{}",
+-            m.kind.id.trim_start_matches("minecraft:")
+-        );
++        let id = m.kind.id.as_str();
++        let (namespace, kind) = id.split_once(':').unwrap_or(("minecraft", id));
++        let table = format!("{namespace}:entities/{kind}");
+         let params = EntityLootParams {
+             this: this.clone(),
+             damage: d.damage.clone(),
+             player: d.player.clone().filter(|_| killed_by_player),
+             luck: if killed_by_player { d.luck } else { 0.0 },
+         };
+-        let items = roll(d, &table, &params, sequences);
++        let items = if namespace != "minecraft" && d.loot.random_sequence(&table).is_none() {
++            // Carried entity tables can omit a named random sequence.
++            d.loot.roll_entity(&table, &mut m.random, &params)
++        } else {
++            roll(d, &table, &params, sequences)
++        };
+         out.extend(items.into_iter().filter(|i| !i.is_empty()).map(Drop::Item));
+         // Mob.dropCustomDeathLoot.
+         let damage_params = EntityLootParams {
 diff --git a/crates/horizon-client/src/mobs/finalize.rs b/crates/horizon-client/src/mobs/finalize.rs
 index 1cb78be..dfacd3c 100644
 --- a/crates/horizon-client/src/mobs/finalize.rs
@@ -12202,10 +12240,10 @@ index da600ad..a90a3a5 100644
      #[test]
 diff --git a/crates/horizon-client/src/mobs/gecko/boss_ai.rs b/crates/horizon-client/src/mobs/gecko/boss_ai.rs
 new file mode 100644
-index 0000000..9e85379
+index 0000000..1266c9e
 --- /dev/null
 +++ b/crates/horizon-client/src/mobs/gecko/boss_ai.rs
-@@ -0,0 +1,599 @@
+@@ -0,0 +1,624 @@
 +//! Data-driven GeckoLib boss AI state machine for Bosses of Mass Destruction
 +//! (Nether Gauntlet & Night Lich) and reusable multi-phase GeckoLib bosses.
 +use super::controller::Role;
@@ -12217,6 +12255,8 @@ index 0000000..9e85379
 +    MeleeLaser,
 +    /// Airborne hovering spellcaster cycling ranged volleys and summons (Night Lich).
 +    HoverCaster,
++    /// A stationary plant that marks a spot before striking it (Void Blossom).
++    RootedSpike,
 +}
 +
 +/// Data-driven tuning parameters for a GeckoLib boss entity type.
@@ -12275,10 +12315,29 @@ index 0000000..9e85379
 +        }
 +    }
 +
++    pub const fn void_blossom() -> Self {
++        Self {
++            id: "bosses_of_mass_destruction:void_blossom",
++            archetype: BossArchetype::RootedSpike,
++            max_health: 260.0,
++            aggro_range: 24.0,
++            melee_range: 16.0,
++            preferred_range: 0.0,
++            hover_altitude: 0.0,
++            move_speed: 0.0,
++            windup_ticks: 24,
++            attack_ticks: 32,
++            cooldown_ticks: 64,
++            phase_two_threshold: 0.5,
++            fire_immune: false,
++        }
++    }
++
 +    pub fn for_entity(id: &str) -> Option<Self> {
 +        match id {
 +            "bosses_of_mass_destruction:gauntlet" => Some(Self::gauntlet()),
 +            "bosses_of_mass_destruction:lich" => Some(Self::night_lich()),
++            "bosses_of_mass_destruction:void_blossom" => Some(Self::void_blossom()),
 +            _ => None,
 +        }
 +    }
@@ -12300,6 +12359,7 @@ index 0000000..9e85379
 +    MagicMissiles,
 +    FireballVolley,
 +    SummonMinions,
++    GroundSpike,
 +}
 +
 +/// Current state machine phase for a boss instance.
@@ -12555,13 +12615,14 @@ index 0000000..9e85379
 +                1 => BossAttackKind::FireballVolley,
 +                _ => BossAttackKind::SummonMinions,
 +            },
++            BossArchetype::RootedSpike => BossAttackKind::GroundSpike,
 +        }
 +    }
 +}
 +
 +fn initial_engaged_state(archetype: BossArchetype) -> BossState {
 +    match archetype {
-+        BossArchetype::MeleeLaser => BossState::Approach,
++        BossArchetype::MeleeLaser | BossArchetype::RootedSpike => BossState::Approach,
 +        BossArchetype::HoverCaster => BossState::Hover,
 +    }
 +}
@@ -12578,6 +12639,7 @@ index 0000000..9e85379
 +        BossArchetype::MeleeLaser if phase == BossPhase::Phase1 => distance <= profile.melee_range,
 +        BossArchetype::MeleeLaser => distance <= (profile.melee_range * 3.5).max(12.0),
 +        BossArchetype::HoverCaster => distance <= profile.aggro_range * 0.85,
++        BossArchetype::RootedSpike => distance <= profile.melee_range,
 +    }
 +}
 +
@@ -12610,6 +12672,7 @@ index 0000000..9e85379
 +                    v[2] = -dir_z * speed * 0.7;
 +                }
 +            }
++            BossArchetype::RootedSpike => (),
 +        }
 +    }
 +    let desired_y = target[1].max(ground_y) + profile.hover_altitude;
@@ -15453,10 +15516,10 @@ index 0000000..a146169
 +}
 diff --git a/crates/horizon-client/src/mobs/gecko/native_animation.rs b/crates/horizon-client/src/mobs/gecko/native_animation.rs
 new file mode 100644
-index 0000000..a345a83
+index 0000000..d7d54d1
 --- /dev/null
 +++ b/crates/horizon-client/src/mobs/gecko/native_animation.rs
-@@ -0,0 +1,595 @@
+@@ -0,0 +1,640 @@
 +//! Stock Gecko clips driven by native boss combat phases.
 +
 +use super::{
@@ -15468,7 +15531,7 @@ index 0000000..a345a83
 +use crate::mobs::{
 +    Mob,
 +    anim::{Poses, State},
-+    native_boss::{AnimationCue, AnimationPhase, GAUNTLET, LICH},
++    native_boss::{AnimationCue, AnimationPhase, GAUNTLET, LICH, VOID_BLOSSOM},
 +};
 +use serde::Deserialize;
 +use std::{
@@ -15490,6 +15553,7 @@ index 0000000..a345a83
 +struct Overrides {
 +    gauntlet: ProfileOverride,
 +    lich: ProfileOverride,
++    void_blossom: ProfileOverride,
 +}
 +
 +#[derive(Default, Deserialize)]
@@ -15544,6 +15608,18 @@ index 0000000..a345a83
 +    // return to hover before the rest of the original multi-missile pose.
 +    strike_end_seconds: Some(1.76),
 +    trace_bone: "staff",
++};
++
++const VOID_BLOSSOM_DEFAULTS: Defaults = Defaults {
++    idle: "idle",
++    idle_overlay: None,
++    windup: "spike",
++    windup_hold: None,
++    strike: "spike",
++    death: Some("death"),
++    impact_seconds: Some(1.04),
++    strike_end_seconds: Some(5.96),
++    trace_bone: "Flower",
 +};
 +
 +fn parse_overrides(text: &str) -> Result<Overrides, serde_json::Error> {
@@ -15724,6 +15800,7 @@ index 0000000..a345a83
 +        let (default, config) = match id {
 +            GAUNTLET => (GAUNTLET_DEFAULTS, &overrides().gauntlet),
 +            LICH => (LICH_DEFAULTS, &overrides().lich),
++            VOID_BLOSSOM => (VOID_BLOSSOM_DEFAULTS, &overrides().void_blossom),
 +            _ => return None,
 +        };
 +        Self::bind_profile(id, file, model, &default, config)
@@ -16033,6 +16110,37 @@ index 0000000..a345a83
 +        assert_eq!(default.alive_frame(&file, strike, 0.0, 0.0, 1.76).2, 1.4);
 +        assert_eq!(overridden.alive_frame(&file, windup, 20.0, 0.0, 1.76).2, 1.0);
 +        assert_eq!(overridden.alive_frame(&file, strike, 0.0, 0.0, 1.76).2, 1.0);
++    }
++
++    #[test]
++    fn void_blossom_split_reuses_the_stock_spike_clip_and_death() {
++        let file = parse_animations(r#"{"animations":{
++            "idle":{"animation_length":5.2,"bones":{}},
++            "spike":{"animation_length":5.96,"bones":{}},
++            "death":{"animation_length":3.64,"bones":{}}
++        }}"#).unwrap();
++        let binding = BossAnimations::bind_profile(
++            VOID_BLOSSOM,
++            &file,
++            &model(),
++            &VOID_BLOSSOM_DEFAULTS,
++            &ProfileOverride::default(),
++        ).unwrap();
++        let strike_end = binding.strike_end_seconds.unwrap();
++        let cue = |phase, duration: i64| {
++            AnimationCue::from_metadata((duration << 2) | phase as i64, 0, 0)
++        };
++        let windup = cue(AnimationPhase::Windup, 24);
++        assert_eq!(
++            binding.alive_frame(&file, windup, 24.0, 0.0, strike_end),
++            ("windup", "spike", 1.04, false),
++        );
++        let strike = cue(AnimationPhase::Strike, 32);
++        assert_eq!(
++            binding.alive_frame(&file, strike, 0.0, 0.0, strike_end),
++            ("strike", "spike", 1.04, false),
++        );
++        assert_eq!(binding.death.as_deref(), Some("death"));
 +    }
 +
 +    #[test]
@@ -18313,10 +18421,10 @@ index 0000000..d5916c6
 +}
 diff --git a/crates/horizon-client/src/mobs/native_boss.rs b/crates/horizon-client/src/mobs/native_boss.rs
 new file mode 100644
-index 0000000..f9af975
+index 0000000..300b077
 --- /dev/null
 +++ b/crates/horizon-client/src/mobs/native_boss.rs
-@@ -0,0 +1,464 @@
+@@ -0,0 +1,553 @@
 +//! Native boss gameplay on the same server tick and damage path as other mobs.
 +use super::{
 +    Flags, Mob, MobEvent, MobType, MobWorld, PlayerView, Species, Who,
@@ -18337,8 +18445,12 @@ index 0000000..f9af975
 +pub const NAMESPACE: &str = "bosses_of_mass_destruction";
 +pub const GAUNTLET: &str = BossProfile::gauntlet().id;
 +pub const LICH: &str = BossProfile::night_lich().id;
++pub const VOID_BLOSSOM: &str = BossProfile::void_blossom().id;
 +pub const BLUE_FIREBALL: &str = "bosses_of_mass_destruction:blue_fireball";
-+pub const ENTITY_IDS: [&str; 3] = [GAUNTLET, LICH, BLUE_FIREBALL];
++pub const ENTITY_IDS: [&str; 4] = [GAUNTLET, LICH, BLUE_FIREBALL, VOID_BLOSSOM];
++
++const GROUND_SPIKE_RADIUS: f64 = 2.0;
++const GROUND_SPIKE_HEIGHT: f64 = 1.5;
 +
 +/// The animation field owned by Horizon's native boss entity types.
 +pub const ANIMATION_METADATA_INDEX: u8 = 16;
@@ -18445,7 +18557,8 @@ index 0000000..f9af975
 +
 +pub fn is_native_boss(mob: &Mob) -> bool {
 +    mob.species() == Species::Giant
-+        && (matches!(mob.kind.id.as_str(), GAUNTLET | LICH) || super::mowzie_native::is_mowzie(mob))
++        && (matches!(mob.kind.id.as_str(), GAUNTLET | LICH | VOID_BLOSSOM)
++            || super::mowzie_native::is_mowzie(mob))
 +}
 +
 +pub fn gauntlet_type(template: &MobType) -> MobType {
@@ -18456,6 +18569,15 @@ index 0000000..f9af975
 +    boss_type(template, BossProfile::night_lich())
 +}
 +
++pub fn void_blossom_type(template: &MobType) -> MobType {
++    boss_type(template, BossProfile::void_blossom())
++}
++
++pub(super) fn death_limit(mob: &Mob) -> Option<i32> {
++    // The carried death animation lasts 3.64 seconds.
++    (mob.species() == Species::Giant && mob.kind.id == VOID_BLOSSOM).then_some(74)
++}
++
 +fn boss_type(template: &MobType, profile: BossProfile) -> MobType {
 +    let mut kind = gecko::mob_type(template, profile.id).unwrap_or_else(|| template.clone());
 +    kind.id = profile.id.into();
@@ -18463,10 +18585,10 @@ index 0000000..f9af975
 +    kind.species = Species::Giant;
 +    kind.category = "monster".into();
 +    let flying = profile.archetype == BossArchetype::HoverCaster;
-+    (kind.width, kind.height, kind.eye_height, kind.attack_damage) = if flying {
-+        (1.0, 2.4, 1.9, 0.0)
-+    } else {
-+        (2.2, 2.6, 2.05, 8.0)
++    (kind.width, kind.height, kind.eye_height, kind.attack_damage) = match profile.archetype {
++        BossArchetype::HoverCaster => (1.0, 2.4, 1.9, 0.0),
++        BossArchetype::MeleeLaser => (2.2, 2.6, 2.05, 8.0),
++        BossArchetype::RootedSpike => (kind.width, kind.height, kind.eye_height, 8.0),
 +    };
 +    kind.max_health = profile.max_health;
 +    kind.speed = profile.move_speed;
@@ -18496,12 +18618,14 @@ index 0000000..f9af975
 +    profile: BossProfile,
 +    controller: BossController,
 +    target: Option<[i32; 4]>,
++    spike_aim: Option<[f64; 3]>,
 +    animation_phase: AnimationPhase,
 +}
 +
 +struct Step {
 +    action: BossAction,
 +    telegraph: bool,
++    spike: Option<[f64; 3]>,
 +    animation_phase: AnimationPhase,
 +    animation_duration: u8,
 +}
@@ -18512,6 +18636,7 @@ index 0000000..f9af975
 +            profile,
 +            controller: BossController::default(),
 +            target: None,
++            spike_aim: None,
 +            animation_phase: AnimationPhase::Idle,
 +        }
 +    }
@@ -18534,12 +18659,32 @@ index 0000000..f9af975
 +        let mut action = self
 +            .controller
 +            .tick_with_attack_permission(&profile, input, line_of_sight);
++        let telegraph = matches!(action.state, BossState::Windup(_))
++            && !matches!(previous, BossState::Windup(_));
++        let spike = match action.state {
++            BossState::Windup(BossAttackKind::GroundSpike) if telegraph => {
++                self.spike_aim = input.target_pos;
++                self.spike_aim
++            }
++            BossState::Windup(BossAttackKind::GroundSpike) => None,
++            _ => {
++                let aim = self.spike_aim.take();
++                aim.filter(|_| action.emitted_strike == Some(BossAttackKind::GroundSpike))
++            }
++        };
 +        if action.emitted_strike.is_some() {
 +            // Spend the attack even on a miss. Keep recovery when the target
 +            // leaves aggro range before the attack state has ended.
 +            self.controller.cooldown_ticks = profile.cooldown_ticks.max(1);
 +        }
 +        action.emitted_strike = action.emitted_strike.and_then(|kind| {
++            if kind == BossAttackKind::GroundSpike {
++                return (line_of_sight
++                    && spike
++                        .zip(input.target_pos)
++                        .is_some_and(|(marked, target)| spike_reaches(marked, target)))
++                .then_some(kind);
++            }
 +            let (kind, range) = match (profile.archetype, kind) {
 +                // The native Lich uses a single ranged attack throughout the encounter.
 +                (BossArchetype::HoverCaster, _) => {
@@ -18560,7 +18705,7 @@ index 0000000..f9af975
 +        use AnimationPhase::{Idle, Recovery, Strike, Windup};
 +        let next_phase = match action.state {
 +            BossState::Windup(kind)
-+                if kind == BossAttackKind::MeleeSlam
++                if matches!(kind, BossAttackKind::MeleeSlam | BossAttackKind::GroundSpike)
 +                    || profile.archetype == BossArchetype::HoverCaster =>
 +            {
 +                Windup
@@ -18570,6 +18715,7 @@ index 0000000..f9af975
 +            {
 +                Strike
 +            }
++            BossState::Attacking(BossAttackKind::GroundSpike) => Strike,
 +            BossState::Attacking(_)
 +                if profile.archetype == BossArchetype::HoverCaster
 +                    && (self.animation_phase == Strike || action.emitted_strike.is_some()) =>
@@ -18587,12 +18733,44 @@ index 0000000..f9af975
 +            Recovery => phase_scaled(profile.cooldown_ticks, action.phase),
 +        };
 +        Step {
-+            telegraph: matches!(action.state, BossState::Windup(_))
-+                && !matches!(previous, BossState::Windup(_)),
++            telegraph,
++            spike,
 +            action,
 +            animation_phase: next_phase,
 +            animation_duration: u8::try_from(duration).unwrap_or(u8::MAX),
 +        }
++    }
++}
++
++fn spike_reaches(marked: [f64; 3], target: [f64; 3]) -> bool {
++    let dx = target[0] - marked[0];
++    let dz = target[2] - marked[2];
++    dx * dx + dz * dz <= GROUND_SPIKE_RADIUS * GROUND_SPIKE_RADIUS
++        && (target[1] - marked[1]).abs() <= GROUND_SPIKE_HEIGHT
++}
++
++fn spike_particles(events: &mut Vec<MobEvent>, point: [f64; 3], telegraph: bool) {
++    let [x, y, z] = point;
++    if telegraph {
++        // Show the same radius that the server checks at impact.
++        for step in 0..12 {
++            let (sin, cos) = (f64::from(step) * std::f64::consts::TAU / 12.0).sin_cos();
++            events.push(MobEvent::LevelParticles {
++                kind: "dust_plume",
++                at: [x + cos * GROUND_SPIKE_RADIUS, y + 0.05, z + sin * GROUND_SPIKE_RADIUS],
++                spread: [0.0; 3],
++                speed: 0.0,
++                count: 1,
++            });
++        }
++    } else {
++        events.push(MobEvent::LevelParticles {
++            kind: "dust_plume",
++            at: [x, y + 0.2, z],
++            spread: [0.55, 0.45, 0.55],
++            speed: 0.08,
++            count: 25,
++        });
 +    }
 +}
 +
@@ -18654,6 +18832,7 @@ index 0000000..f9af975
 +    };
 +    let profile = combat.profile;
 +    let hovering = profile.archetype == BossArchetype::HoverCaster;
++    let rooted = profile.archetype == BossArchetype::RootedSpike;
 +    let target = if mob.can_target_player(cx.w, profile.aggro_range, false) {
 +        cx.w.player.as_ref()
 +    } else {
@@ -18665,6 +18844,7 @@ index 0000000..f9af975
 +    let Step {
 +        action,
 +        telegraph,
++        spike,
 +        animation_phase,
 +        animation_duration,
 +    } = combat.tick(
@@ -18695,20 +18875,37 @@ index 0000000..f9af975
 +        if target.is_some() {
 +            mob.yaw = action.body_yaw;
 +        }
++    } else if rooted {
++        mob.nav_stop();
++        mob.ai.mov.operation = Operation::Wait;
++        mob.set_speed(0.0);
++        mob.ai.xxa = 0.0;
++        mob.ai.jumping = false;
++        mob.velocity.x = 0.0;
++        mob.velocity.z = 0.0;
 +    } else {
 +        steer_gauntlet(mob, cx.w, &action, target, line_of_sight);
 +    }
 +    if let Some(player) = target {
 +        mob.look_at(player.eye);
 +    }
-+    if !hovering {
++    if !hovering && !rooted {
 +        mob.move_control_tick(cx.w, cx.events);
 +    }
 +    mob.look_control_tick();
-+    if !hovering {
++    if !hovering && !rooted {
 +        mob.jump_control_tick();
 +    }
-+    if telegraph {
++    if let Some(point) = spike {
++        spike_particles(cx.events, point, telegraph);
++        if action.emitted_strike == Some(BossAttackKind::GroundSpike) {
++            cx.events.push(MobEvent::DamagePlayer {
++                amount: mob.kind.attack_damage,
++                from: at,
++                kind: "minecraft:mob_attack",
++            });
++        }
++    } else if telegraph {
 +        cx.events.push(MobEvent::LevelParticles {
 +            kind: if hovering {
 +                "soul_fire_flame"
@@ -18783,10 +18980,10 @@ index 0000000..f9af975
 +mod tests;
 diff --git a/crates/horizon-client/src/mobs/native_boss_tests.rs b/crates/horizon-client/src/mobs/native_boss_tests.rs
 new file mode 100644
-index 0000000..924feb9
+index 0000000..794e99c
 --- /dev/null
 +++ b/crates/horizon-client/src/mobs/native_boss_tests.rs
-@@ -0,0 +1,188 @@
+@@ -0,0 +1,249 @@
 +use super::*;
 +
 +fn input(distance: f64) -> BossTickInput {
@@ -18974,6 +19171,67 @@ index 0000000..924feb9
 +        hover_velocity(profile, 70.0, Some(64.0)),
 +        Vec3::new(0.0, -0.25, 0.0)
 +    );
++}
++
++#[test]
++fn void_blossom_marks_a_fixed_spot_and_strikes_once() {
++    let profile = BossProfile::void_blossom();
++    let mut initial = input(7.0);
++    initial.health = profile.max_health;
++    let marked = initial.target_pos;
++    for (position, visible, hit) in [
++        ([8.5, 64.0, 0.0], true, true),
++        ([10.0, 64.0, 0.0], true, false),
++        ([7.0, 66.0, 0.0], true, false),
++        ([7.0, 64.0, 0.0], false, false),
++    ] {
++        let mut combat = Combat::new(profile);
++        let acquired = combat.tick(initial, FIRST, true);
++        assert_eq!(acquired.action.velocity, [0.0; 3]);
++        let warning = combat.tick(initial, FIRST, true);
++        assert!(warning.telegraph);
++        assert_eq!(warning.animation_phase, AnimationPhase::Windup);
++        assert_eq!(warning.spike, marked);
++        assert!(warning.action.emitted_strike.is_none());
++
++        let mut current = initial;
++        current.target_pos = Some(position);
++        for _ in 1..profile.windup_ticks {
++            let step = combat.tick(current, FIRST, visible);
++            assert!(step.spike.is_none());
++            assert!(step.action.emitted_strike.is_none());
++        }
++        let strike = combat.tick(current, FIRST, visible);
++        assert_eq!(strike.animation_phase, AnimationPhase::Strike);
++        assert_eq!(strike.spike, marked);
++        assert_eq!(strike.action.emitted_strike, hit.then_some(BossAttackKind::GroundSpike));
++        assert_eq!(strike.action.velocity, [0.0; 3]);
++
++        for _ in 0..profile.attack_ticks {
++            let step = combat.tick(current, FIRST, visible);
++            assert!(step.spike.is_none());
++            assert!(step.action.emitted_strike.is_none());
++        }
++        assert_eq!(combat.animation_phase, AnimationPhase::Recovery);
++    }
++}
++
++#[test]
++fn void_blossom_does_not_transfer_a_pending_spike_to_another_player() {
++    let profile = BossProfile::void_blossom();
++    let mut initial = input(7.0);
++    initial.health = profile.max_health;
++    let mut combat = Combat::new(profile);
++    combat.tick(initial, FIRST, true);
++    assert!(combat.tick(initial, FIRST, true).telegraph);
++    for _ in 1..profile.windup_ticks {
++        combat.tick(initial, FIRST, true);
++    }
++    let swapped = combat.tick(initial, SECOND, true);
++    assert_eq!(swapped.animation_phase, AnimationPhase::Idle);
++    assert!(swapped.spike.is_none());
++    assert!(swapped.action.emitted_strike.is_none());
++    assert!(combat.tick(initial, SECOND, true).telegraph);
 +}
 diff --git a/crates/horizon-client/src/mobs/render.rs b/crates/horizon-client/src/mobs/render.rs
 index c1c77ae..e86cf20 100644
@@ -19511,7 +19769,7 @@ index 9f535c0..3b5ab73 100644
          for (key, value) in &properties {
              let at = match schema.iter().position(|(k, _)| k == key) {
 diff --git a/crates/horizon-client/src/mod_content_tests.rs b/crates/horizon-client/src/mod_content_tests.rs
-index 504f2c1..fec827d 100644
+index 504f2c1..5ac8111 100644
 --- a/crates/horizon-client/src/mod_content_tests.rs
 +++ b/crates/horizon-client/src/mod_content_tests.rs
 @@ -1262,7 +1262,8 @@ fn server_base(base: &Path) {
@@ -19579,7 +19837,7 @@ index 504f2c1..fec827d 100644
  /// A mod with a declared block, and blockstates for a chair (no cube), a
  /// brick (a cube through vanilla's parents) and an Every Compat chair.
  fn furniture_mod(dir: &Path) -> ContentMod {
-@@ -1755,6 +1804,96 @@ fn tag_entries_naming_missing_vanilla_tags_are_dropped() {
+@@ -1755,6 +1804,97 @@ fn tag_entries_naming_missing_vanilla_tags_are_dropped() {
      fs::remove_dir_all(&dir).unwrap();
  }
  
@@ -19614,6 +19872,7 @@ index 504f2c1..fec827d 100644
 +    let out = scratch.join("out");
 +    build_with_server(&base, &[mowzie, bomd], None, &out).unwrap();
 +    let ids: Vec<_> = native_boss::ENTITY_IDS.into_iter().chain(mowzie_native::ENTITY_IDS).collect();
++    assert!(ids.contains(&native_boss::VOID_BLOSSOM));
 +    assert_eq!(fs::read_to_string(out.join(content_identity::ENTITY_MARKER)).unwrap(), ids.join("\n"));
 +    let read = |name: &str| -> serde_json::Value {
 +        serde_json::from_slice(&fs::read(out.join(name)).unwrap()).unwrap()
