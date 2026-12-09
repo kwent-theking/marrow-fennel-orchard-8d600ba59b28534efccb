@@ -24,6 +24,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check Void Blossom fixture timing before compiling Rust
+        run: /usr/bin/python3 -I -S -B test_0704_void_fixture.py
       - uses: actions/checkout@v4
         with:
           repository: kwent-theking/horizon
