@@ -19108,7 +19108,7 @@ index 504f2c1..d8d22a9 100644
  fn declared_non_cube_and_cutout_blocks_do_not_occlude_neighbors() {
      let scratch = std::env::temp_dir().join(format!(
 diff --git a/crates/horizon-client/src/net.rs b/crates/horizon-client/src/net.rs
-index 74e6f55..a824b01 100644
+index 74e6f55..3e11cbb 100644
 --- a/crates/horizon-client/src/net.rs
 +++ b/crates/horizon-client/src/net.rs
 @@ -6,6 +6,7 @@
@@ -19127,7 +19127,32 @@ index 74e6f55..a824b01 100644
      HomeostaticTemperature(crate::homeostatic::Temperature),
      Sable(Box<crate::sable::Packet>),
      SableEntity(Box<play::Clientbound>, bool),
-@@ -959,7 +961,11 @@ fn receive_play(
+@@ -821,7 +823,7 @@ fn run(
+     .map_err(e)?;
+     let (mut reader, writer) = c.split();
+     *shared_writer.lock().unwrap() = Some(NetworkWriter::start(writer)?);
+-    let registries = configure(
++    let (registries, horizon_peer) = configure(
+         &mut reader,
+         shared_writer,
+         configuring,
+@@ -862,6 +864,7 @@ fn run(
+         cookies,
+         resources,
+         probed_protocol,
++        horizon_peer,
+         probe,
+     )
+ }
+@@ -875,6 +878,7 @@ fn receive_play(
+     cookies: &Cookies,
+     resources: &Path,
+     probed_protocol: Option<i32>,
++    horizon_peer: bool,
+     probe: Option<&Mutex<probe::Summary>>,
+ ) -> Result<String, String> {
+     let mut register_sent = false;
+@@ -959,7 +963,11 @@ fn receive_play(
          // A move here can precede the local player's first ClientTickEnd and get it kicked.
          if !register_sent && !reader.is_memory() {
              register_sent = true;
@@ -19140,7 +19165,45 @@ index 74e6f55..a824b01 100644
              let body = play::Serverbound::CustomPayload(cfg::CustomPayload {
                  channel: "minecraft:register".into(),
                  data: channels.into_bytes(),
-@@ -1225,7 +1231,8 @@ fn receive_play(
+@@ -979,17 +987,17 @@ fn receive_play(
+             /// игрока. Шлём абсолютную позицию спавна из логина, чтобы
+             /// сервер начал размещение игрока (точную точку затем поправит
+             /// SetDefaultSpawnPosition / настоящий телепорт).
+-            let nudge = play::Serverbound::MovePlayerPosRot(play::MovePlayerPosRot {
+-                x: 0.5,
+-                y: 76.0,
+-                z: 0.5,
+-                yaw: 0.0,
+-                pitch: 0.0,
+-                flags: 0,
+-            })
+-            .encode();
+-            if let Some(w) = shared_writer.lock().unwrap().as_mut() {
+-                let _ = w.send(&nudge);
++            // Horizon sends its own teleport and expects the first normal
++            // movement to be bracketed by the client's tick messages.
++            if !horizon_peer {
++                reply(play::Serverbound::MovePlayerPosRot(play::MovePlayerPosRot {
++                    x: 0.5,
++                    y: 76.0,
++                    z: 0.5,
++                    yaw: 0.0,
++                    pitch: 0.0,
++                    flags: 0,
++                }));
+             }
+         }
+         match packet {
+@@ -1045,7 +1053,7 @@ fn receive_play(
+                 if probed_protocol == Some(767) {
+                     horizon_protocol::translation::deactivate();
+                 }
+-                let registries = configure(
++                let (registries, _) = configure(
+                     reader,
+                     shared_writer,
+                     configuring,
+@@ -1225,7 +1233,8 @@ fn receive_play(
                          | ADVANCED_OPEN_SCREEN_CHANNEL
                          | ADVANCED_CONTAINER_DATA_CHANNEL
                          | CONTRAPTION_STALL_CHANNEL
@@ -19150,15 +19213,21 @@ index 74e6f55..a824b01 100644
                      || (p.channel == CBC_ANIMATE_CHANNEL
                          && matches!(
                              p.data.first(),
-@@ -1351,6 +1358,7 @@ fn configure(
+@@ -1347,10 +1356,12 @@ fn configure(
+     resources: &Path,
+     probed: Option<i32>,
+     probe: Option<&Mutex<probe::Summary>>,
+-) -> Result<Dynamic, String> {
++) -> Result<(Dynamic, bool), String> {
      let mut registries = Dynamic::default();
++    let mut horizon_peer = false;
      let mut sable_negotiated = false;
      let mut wheel_channel = false;
 +    let (mut jei_request, mut jei_response) = (false, false);
      let mut empty_neoforge_query = false;
      let reply = |p: cfg::Serverbound| -> Result<(), String> {
          let mut body = p.encode();
-@@ -1478,6 +1486,10 @@ fn configure(
+@@ -1478,6 +1489,10 @@ fn configure(
                              let _ = buf_ext::read_varint_at(q, &mut pos);
                          }
                          wheel_channel |= q.get(pos).is_some() && id == STEERING_WHEEL_CHANNEL;
@@ -19169,7 +19238,19 @@ index 74e6f55..a824b01 100644
                          if q.get(pos).is_some()
                              && version == "1"
                              && crate::sable::is_clientbound(&id)
-@@ -1710,6 +1722,9 @@ fn configure(
+@@ -1642,6 +1657,11 @@ fn configure(
+                     p.data.len(),
+                     &p.data[..p.data.len().min(32)]
+                 );
++                if p.channel == "minecraft:brand" {
++                    horizon_peer = horizon_protocol::buf::Reader::new(&p.data)
++                        .string(32_767)
++                        .is_ok_and(|name| name == "horizon");
++                }
+                 receive_brand(&p, send);
+             }
+             cfg::Clientbound::Ping(p) => reply(cfg::Serverbound::Pong(p))?,
+@@ -1710,6 +1730,9 @@ fn configure(
                  }
                  configuring.store(false, Ordering::Relaxed);
                  if probed == Some(767) {
@@ -19179,7 +19260,16 @@ index 74e6f55..a824b01 100644
                      let _ = send.send(Event::SteeringWheelSupport(steering_wheel_transport(
                          wheel_channel,
                          empty_neoforge_query,
-@@ -1731,6 +1746,10 @@ fn steering_wheel_transport(advertised: bool, empty_neoforge_query: bool) -> boo
+@@ -1718,7 +1741,7 @@ fn configure(
+                 if sable_negotiated {
+                     let _ = send.send(Event::SableNegotiated);
+                 }
+-                return Ok(registries);
++                return Ok((registries, horizon_peer));
+             }
+             _ => {}
+         }
+@@ -1731,6 +1754,10 @@ fn steering_wheel_transport(advertised: bool, empty_neoforge_query: bool) -> boo
      advertised || empty_neoforge_query
  }
  
@@ -19190,7 +19280,7 @@ index 74e6f55..a824b01 100644
  fn receive_brand(payload: &cfg::CustomPayload, send: &dyn EventSender) {
      if payload.channel == "minecraft:brand"
          && let Ok(brand) = horizon_protocol::buf::Reader::new(&payload.data).string(32767)
-@@ -1821,18 +1840,15 @@ fn probe_server_version(address: &str) -> Option<(i32, String)> {
+@@ -1821,18 +1848,15 @@ fn probe_server_version(address: &str) -> Option<(i32, String)> {
      // при неудачной пробе сервер кикает "Incompatible client". Три попытки,
      // затем последний известный ответ этого сервера.
      let file = std::path::Path::new(PROBED_VERSIONS);
@@ -19212,6 +19302,56 @@ index 74e6f55..a824b01 100644
          }
      }
      let remembered = std::fs::read_to_string(file)
+@@ -2044,6 +2068,15 @@ mod tests {
+             )
+         });
+         let mut server = Connection::local(server);
++        server
++            .send(
++                &cfg::Clientbound::CustomPayload(cfg::CustomPayload {
++                    channel: "minecraft:brand".into(),
++                    data: brand(),
++                })
++                .encode(),
++            )
++            .unwrap();
+         server
+             .send(
+                 &cfg::Clientbound::CustomPayload(cfg::CustomPayload {
+@@ -2077,7 +2110,8 @@ mod tests {
+             cfg::Serverbound::decode(id, &body).unwrap(),
+             cfg::Serverbound::FinishConfiguration(Empty)
+         );
+-        assert!(thread.join().unwrap().is_ok());
++        let (_, horizon_peer) = thread.join().unwrap().unwrap();
++        assert!(horizon_peer);
+         std::fs::remove_dir_all(
+             std::env::temp_dir().join(format!("horizon-content-identity-{}", std::process::id())),
+         )
+@@ -2301,6 +2335,7 @@ mod tests {
+                 &Cookies::default(),
+                 Path::new("."),
+                 None,
++                false,
+                 None,
+             )
+         });
+@@ -2373,6 +2408,7 @@ mod tests {
+                 &Cookies::default(),
+                 Path::new("."),
+                 None,
++                false,
+                 None,
+             )
+         });
+@@ -2422,6 +2458,7 @@ mod tests {
+                 &thread_cookies,
+                 Path::new("."),
+                 None,
++                false,
+                 None,
+             )
+         });
 diff --git a/crates/horizon-client/src/net/gecko_payload.rs b/crates/horizon-client/src/net/gecko_payload.rs
 new file mode 100644
 index 0000000..3169a60
