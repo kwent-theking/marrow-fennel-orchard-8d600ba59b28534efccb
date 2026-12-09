@@ -8450,10 +8450,10 @@ index 1ae908d..dbe63a6 100644
              let fan = clip_triangle(tri, rect);
 diff --git a/crates/horizon-client/src/jei.rs b/crates/horizon-client/src/jei.rs
 new file mode 100644
-index 0000000..193b286
+index 0000000..4af292d
 --- /dev/null
 +++ b/crates/horizon-client/src/jei.rs
-@@ -0,0 +1,1588 @@
+@@ -0,0 +1,1595 @@
 +//! Runtime data for the JEI recipe viewer. Catalogs are supplied separately
 +//! from the client, and contain recipe data and draw commands, not images.
 +use serde::Deserialize;
@@ -9418,7 +9418,14 @@ index 0000000..193b286
 +    }
 +
 +    fn load_text(name: &str, text: &str) -> crate::Result<Catalog> {
-+        let path = std::env::temp_dir().join(format!("horizon-jei-{name}-{}.json", std::process::id()));
++        use std::sync::atomic::{AtomicU64, Ordering};
++
++        static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
++        let id = NEXT_FILE.fetch_add(1, Ordering::Relaxed);
++        let path = std::env::temp_dir().join(format!(
++            "horizon-jei-{name}-{}-{id}.json",
++            std::process::id()
++        ));
 +        std::fs::write(&path, text).unwrap();
 +        let result = Catalog::load(&path);
 +        std::fs::remove_file(path).unwrap();
