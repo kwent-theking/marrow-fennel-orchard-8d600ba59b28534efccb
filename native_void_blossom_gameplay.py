@@ -183,9 +183,9 @@ def scene(ctl, wait, player_at, evidence, log, *, console=None):
         else:
             # Hurt records use the player's health clock. The phase cue uses
             # world time, so match it against the world-time polling bracket.
-            start, end = damage['window']
+            damage_start, damage_end = damage['window']
             tolerance = 2 if online else 0
-            if not start - tolerance <= strike_tick <= end + tolerance:
+            if not damage_start - tolerance <= strike_tick <= damage_end + tolerance:
                 raise RuntimeError(f'Damage did not coincide with the rendered strike at tick {strike_tick}: {damage}')
         current = mob()
         if current is None or current['id'] != entity_id or math.dist(current['pos'], initial['pos']) >= 0.3:
