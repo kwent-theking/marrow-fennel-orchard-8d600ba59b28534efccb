@@ -180,9 +180,13 @@ def scene(ctl, wait, player_at, evidence, log, *, console=None):
                 damage = {'hits': [hit for row in ctl('hurtlog')['players'] for hit in row['hurts'] if hit['taken'] > 0]}
                 if damage['hits']:
                     raise RuntimeError(f'The dodged spike caused damage: {damage}')
-        elif (online and not damage['window'][0] - 2 <= strike_tick <= damage['window'][1] + 2
-              or not online and abs(damage['hits'][0]['t'] - strike_tick) > 1):
-            raise RuntimeError(f'Damage did not coincide with the rendered strike at tick {strike_tick}: {damage}')
+        else:
+            # Hurt records use the player's health clock. The phase cue uses
+            # world time, so match it against the world-time polling bracket.
+            start, end = damage['window']
+            tolerance = 2 if online else 0
+            if not start - tolerance <= strike_tick <= end + tolerance:
+                raise RuntimeError(f'Damage did not coincide with the rendered strike at tick {strike_tick}: {damage}')
         current = mob()
         if current is None or current['id'] != entity_id or math.dist(current['pos'], initial['pos']) >= 0.3:
             raise RuntimeError('The rooted Void Blossom moved during its spike or was replaced')
