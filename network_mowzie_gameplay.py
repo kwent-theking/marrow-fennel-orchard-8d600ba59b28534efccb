@@ -113,7 +113,7 @@ class Console:
         health = re.search(
             rf'{GUEST} has the following entity data: ([-+\d.eE]+)[fF]?\s*$', reply, re.MULTILINE,
         )
-        clock = re.search(r'The (?:game )?time is (\d+)\s*$', reply, re.MULTILINE)
+        clock = re.search(r'The (?:game )?time is (\d+)(?: tick\(s\)| ticks?)?\s*$', reply, re.MULTILINE)
         if health is None or clock is None:
             raise RuntimeError(f'No guest Health or game clock in dedicated console reply: {reply}')
         return float(health[1]), int(clock[1])
