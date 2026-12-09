@@ -18,7 +18,7 @@ from network_mowzie_gameplay import Console, GUEST, loopback_port, scene as netw
 
 
 REQUIRED = {'create', 'aeronautics', 'mowziesmobs'}
-PROPELLER = 'aeronautics:andesite_propeller'
+PROPELLER = 'aeronautics:propeller_bearing'
 CREATIVE_TAB_PREFIX = 'creative-tab-mod:'
 DISPLAY_SLOT = 900
 
@@ -122,7 +122,7 @@ def widgets(frame):
     return {widget['id']: widget for widget in frame['widgets']}
 
 
-def creative_tabs(ctl, wait, evidence, registry):
+def creative_tabs(ctl, wait, evidence, registry, *, screenshot='full-0704-creative.png'):
     ctl('open-inventory')
     frame = wait('creative-inventory', lambda: ctl('ui'), lambda ui: any(
         node.startswith('creative-tab-') for node in widgets(ui)), timeout=25)
@@ -160,7 +160,7 @@ def creative_tabs(ctl, wait, evidence, registry):
                 except (RuntimeError, ValueError, KeyError) as err:
                     errors[namespace] = str(err)
             if len(prior_pages) == 2:
-                ctl('screenshot', evidence / 'full-0704-creative.png', timeout=45)
+                ctl('screenshot', evidence / screenshot, timeout=45)
             if 'creative-page-next' not in widgets(frame):
                 break
             ctl('click', 'creative-page-next')
@@ -179,8 +179,8 @@ def creative_tabs(ctl, wait, evidence, registry):
 
 
 def aeronautics_parts(ctl, wait):
-    # A stock propeller's block/item identity under Horizon. The upstream
-    # powered-vs-unpowered flight fixture runs on a NeoForge Sable server.
+    # The native bearing has a carried block and item. The stock blades and
+    # powered flight have their separate NeoForge Sable fixture.
     pos = (2, 181, 1)
     for command in ('gamemode creative', 'clear @s', 'tp @s 0.5 181 -2.5',
                     f'give @s {PROPELLER} 1'):
@@ -198,7 +198,8 @@ def aeronautics_parts(ctl, wait):
          lambda x: x['block'] == 'minecraft:air')
     ctl('command', 'clear @s')
     return {'held': result['held'], 'setblock': placement,
-            'observed_block': observed, 'flight': 'requires NeoForge Sable fixture'}
+            'observed_block': observed, 'flight': 'requires NeoForge Sable fixture',
+            'stock_blade': 'facing/reversed definition still missing from offline carry'}
 
 
 def environment(home):
@@ -383,10 +384,16 @@ def dedicated(args, fixture, require_runner, profile):
 
                         start = results.check('guest_joins_full_profile', joined)
                         if start is not None:
+                            registry = None
                             for role, home in (('server', server_home), ('guest', guest_home)):
-                                results.check(f'{role}_resource_registry',
-                                              lambda: loaded_registry(home, profile),
-                                              passed=lambda x: not x['registry_mismatches'])
+                                registry = results.check(
+                                    f'{role}_resource_registry', lambda: loaded_registry(home, profile),
+                                    passed=lambda x: not x['registry_mismatches'],
+                                )
+                            if registry is not None:
+                                results.check('guest_creative_ui', lambda: creative_tabs(
+                                    ctl, wait, args.evidence, registry, screenshot='full-0704-dedicated-creative.png'),
+                                    passed=lambda x: not x['unseen_placeable_namespaces'] and not x['tab_errors'])
 
                             def encounter():
                                 x, _, z = (int(v // 1) for v in start['player']['position'])
