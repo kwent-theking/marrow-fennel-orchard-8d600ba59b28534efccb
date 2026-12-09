@@ -146,14 +146,14 @@ jobs:
           set -euo pipefail
           evidence="$RUNNER_TEMP/out-plain"
           xvfb-run -a -s '-screen 0 1280x720x24' /usr/bin/python3 -B network_mowzie_gameplay.py \
-            "$GITHUB_WORKSPACE/horizon" "$RUNNER_TEMP/mowzie/home" "$evidence" --with-ars \
+            "$GITHUB_WORKSPACE/horizon" "$RUNNER_TEMP/mowzie/home" "$evidence" --with-ars --with-armor \
             >"$evidence/mowzie-network-driver.log" 2>&1
           test -s "$evidence/mowzie-network-proof.json"
           for boss in frostmaw ferrous_wroughtnaut umvuthi sculptor; do
             test -s "$evidence/mowzie-network-$boss.png"
             test -s "$evidence/mowzie-network-$boss-proof.json"
           done
-          for item in earthrend_gauntlet sculptor_staff enchanters_gauntlet ars-blocks; do
+          for item in earthrend_gauntlet sculptor_staff enchanters_gauntlet ars-blocks worn-mask; do
             test -s "$evidence/mowzie-network-$item.png"
           done
       - name: Verify the same candidate binary ran the singleplayer and dedicated encounters
@@ -187,6 +187,8 @@ jobs:
               raise SystemExit("Dedicated multiplayer did not prove the carried GeckoLib models")
           if set(network["guest_ars_block_models"]) != {"scribes_table", "imbuement_chamber"}:
               raise SystemExit("Dedicated multiplayer did not prove both Ars Nouveau block models")
+          if network["guest_worn_mask"]["item"] != "mowziesmobs:umvuthana_mask_bliss":
+              raise SystemExit("Dedicated multiplayer did not prove the worn model")
           PYTHON
       - name: Encrypt Mowzie gameplay proof and diagnostics
         if: ${{ always() }}

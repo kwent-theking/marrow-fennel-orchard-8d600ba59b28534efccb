@@ -321,7 +321,35 @@ def ars_blocks(ctl, wait, console, player, evidence, log):
     return blocks
 
 
-def play(ctl, wait, console, address, evidence, log, *, with_ars):
+def worn_mask(ctl, wait, console, player, evidence, log):
+    x, y, z = map(math.floor, player)
+    item = f'{MOD}:umvuthana_mask_bliss'
+    # Use a separate stand to exercise equipment sync and the rendering
+    # layers while the guest's first-person camera observes the result.
+    at = (x - 2.5, y, z + 0.5)
+    offset = log.stat().st_size
+    console.reply(f'summon minecraft:armor_stand {at[0]} {at[1]} {at[2]}',
+                  f'item replace entity @e[type=minecraft:armor_stand,limit=1] armor.head with {item}')
+    ctl('look-at', at[0], at[1] + 1.55, at[2])
+
+    def trace():
+        with log.open('rb') as stream:
+            stream.seek(offset)
+            for line in stream:
+                _, marker, payload = line.partition(b'gecko_armor ')
+                if not marker or not payload.endswith(b'\n'):
+                    continue
+                sample = json.loads(payload)
+                if sample['item'] == item and sample['slot'] == 'head' and 'head' in sample['joints']:
+                    return sample
+        return None
+
+    mask = wait('mowzie-gecko-worn-mask', trace, bool, 20)
+    ctl('screenshot', evidence / f'{PREFIX}-worn-mask.png', timeout=45)
+    return mask
+
+
+def play(ctl, wait, console, address, evidence, log, *, with_ars, with_armor):
     ready = wait('joined', lambda: ctl('status', timeout=5), lambda value: (
         value['screen'] == 'playing' and value['player'] is not None
         and (state := value.get('server')) and state['address'] == address
@@ -354,7 +382,11 @@ def play(ctl, wait, console, address, evidence, log, *, with_ars):
         local_player = ctl('status', timeout=5)['player']['position']
         blocks = ars_blocks(ctl, wait, console, local_player, evidence, log)
         models.update(held_geometry(ctl, wait, console, evidence, log, ((ARS, 'enchanters_gauntlet', False),)))
-    return bosses, models, generic, blocks
+    mask = None
+    if with_armor:
+        local_player = ctl('status', timeout=5)['player']['position']
+        mask = worn_mask(ctl, wait, console, local_player, evidence, log)
+    return bosses, models, generic, blocks, mask
 
 
 def main():
@@ -364,6 +396,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--prepare-ars', action='store_true')
     mode.add_argument('--with-ars', action='store_true')
+    parser.add_argument('--with-armor', action='store_true')
     args = parser.parse_args()
     sys.path.insert(0, str(args.horizon / 'tools' / 'horizon-aero-fixture'))
     from horizon_fixture import ctl_client, stop_process, wait_control
@@ -413,8 +446,9 @@ def main():
                                         predicate, timeout, interval=interval)
 
                 try:
-                    bosses, models, generic, blocks = play(
+                    bosses, models, generic, blocks, mask = play(
                         ctl, wait, console, address, args.evidence, guest_log, with_ars=args.with_ars,
+                        with_armor=args.with_armor,
                     )
                 finally:
                     stop_process(client)
@@ -428,7 +462,7 @@ def main():
     write_json(args.evidence / f'{PREFIX}-proof.json', {
         'simulation': 'horizon-dedicated-loopback', 'guest': GUEST, 'bosses': bosses,
         'guest_held_models': models, 'guest_geckolib_controllers': generic, 'controller_assets': provenance,
-        'guest_ars_block_models': blocks,
+        'guest_ars_block_models': blocks, 'guest_worn_mask': mask,
         'binary_sha256': sha256(client_binary), 'actions_commit': os.environ['GITHUB_SHA'],
     })
 
