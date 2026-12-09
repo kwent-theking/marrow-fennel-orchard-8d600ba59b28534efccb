@@ -36,8 +36,8 @@ PRIVATE = {
 AERO_BUNDLE = "create-aeronautics-bundled-1.21.1-1.3.2.jar"
 PRIORITY = {
     "create": ("creative_motor", "shaft", "mechanical_press", "depot", "water_wheel"),
-    "aeronautics": ("andesite_propeller", "airship_assembler", "gas_thruster", "gyroscopic_bearing"),
-    "simulated": ("bearing", "redstone_resistor"),
+    "aeronautics": ("andesite_propeller", "gas_thruster", "gyroscopic_bearing"),
+    "simulated": ("physics_assembler", "bearing", "redstone_resistor"),
     "ars_nouveau": ("scribes_table", "imbuement_chamber", "enchanters_gauntlet"),
     "mowziesmobs": ("earthrend_gauntlet", "sculptor_staff", "umvuthana_mask_bliss"),
 }

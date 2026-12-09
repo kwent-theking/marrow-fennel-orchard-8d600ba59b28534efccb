@@ -92,22 +92,27 @@ jobs:
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/out-plain"
-          xvfb-run -a -s '-screen 0 1280x720x24' /usr/bin/python3 -B full_0704_gameplay.py \
+          xvfb-run -a -s '-screen 0 1280x720x24' /usr/bin/python3 -B full_0704_memory.py \
+            "$evidence/full-0704-integrated-memory.csv" /usr/bin/python3 -B full_0704_gameplay.py \
             "$GITHUB_WORKSPACE/horizon" "$RUNNER_TEMP/full-0704/prepared" "$evidence" \
             >"$evidence/full-0704-integrated-driver.log" 2>&1
           for output in full-0704-integrated-report.json full-0704-creative.png full-0704-world.png; do
             test -s "$evidence/$output"
           done
+          grep -q ',client,' "$evidence/full-0704-integrated-memory.csv"
       - name: Join a dedicated Horizon server with the same 0704 profile
         if: ${{ !cancelled() && steps.prepare_0704.outcome == 'success' }}
         timeout-minutes: 15
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/out-plain"
-          xvfb-run -a -s '-screen 0 1280x720x24' /usr/bin/python3 -B full_0704_gameplay.py \
+          xvfb-run -a -s '-screen 0 1280x720x24' /usr/bin/python3 -B full_0704_memory.py \
+            "$evidence/full-0704-dedicated-memory.csv" /usr/bin/python3 -B full_0704_gameplay.py \
             "$GITHUB_WORKSPACE/horizon" "$RUNNER_TEMP/full-0704/prepared" "$evidence" --mode dedicated \
             >"$evidence/full-0704-dedicated-driver.log" 2>&1
           test -s "$evidence/full-0704-dedicated-report.json"
+          grep -q ',client,' "$evidence/full-0704-dedicated-memory.csv"
+          grep -q ',server,' "$evidence/full-0704-dedicated-memory.csv"
       - name: Encrypt full 0704 gameplay proof and diagnostics
         if: ${{ always() }}
         run: |

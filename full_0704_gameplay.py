@@ -14,10 +14,11 @@ import tomllib
 
 import native_mowzie_gameplay as mowzie
 import native_press_gameplay as press
+import native_void_blossom_gameplay as void_blossom
 from network_mowzie_gameplay import Console, GUEST, loopback_port, scene as network_boss, server_settings
 
 
-REQUIRED = {'create', 'aeronautics', 'mowziesmobs'}
+REQUIRED = {'create', 'aeronautics', 'bosses_of_mass_destruction', 'mowziesmobs'}
 PROPELLER = 'aeronautics:propeller_bearing'
 STOCK_BLADE = 'aeronautics:andesite_propeller'
 WRENCH = 'create:wrench'
@@ -374,6 +375,8 @@ def integrated(ctl, wait, home, evidence, log, profile, results):
         return read_json(evidence / 'mowzie-umvuthi-gameplay-proof.json')
 
     results.check('mowzie_umvuthi_combat', boss)
+    results.check('void_blossom_hit_and_dodge', lambda: void_blossom.scene(
+        ctl, wait, (70.5, mowzie.Y, 0.5), evidence, log))
 
 
 def game_process(args, fixture, home, profile):
@@ -489,6 +492,9 @@ def dedicated(args, fixture, require_runner, profile):
                                                     args.evidence, guest_log)
 
                             results.check('server_authoritative_mowzie_frostmaw', encounter)
+                            results.check('server_authoritative_void_blossom', lambda: void_blossom.scene(
+                                ctl, wait, (x + 24.5, mowzie.Y, z + 0.5), args.evidence, guest_log,
+                                console=console))
                     finally:
                         fixture.stop_process(guest)
         finally:
