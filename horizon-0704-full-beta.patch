@@ -2265,7 +2265,7 @@ index 0000000..48d4f25
 +}
 diff --git a/crates/horizon-client/src/game/create_machines.rs b/crates/horizon-client/src/game/create_machines.rs
 new file mode 100644
-index 0000000..0c7c7fe
+index 0000000..97dd8d0
 --- /dev/null
 +++ b/crates/horizon-client/src/game/create_machines.rs
 @@ -0,0 +1,375 @@
@@ -2275,7 +2275,7 @@ index 0000000..0c7c7fe
 +    create_drive::{self, DriveNode},
 +};
 +use horizon_client::{
-+    Result,
++    Result as GameResult,
 +    chunk::{MIN_Y, Section},
 +    mod_content::{AERO_ANDESITE_PROPELLER, CREATE_DRIVES, CREATE_PRESS},
 +    motion::FluidResources,
@@ -2475,7 +2475,7 @@ index 0000000..0c7c7fe
 +}
 +
 +impl Game<'_> {
-+    pub(super) fn use_aeronautics_wrench(&mut self, hit: &Hit) -> Result<bool> {
++    pub(super) fn use_aeronautics_wrench(&mut self, hit: &Hit) -> GameResult<bool> {
 +        if !self.may_build() {
 +            return Ok(false);
 +        }
@@ -2504,7 +2504,7 @@ index 0000000..0c7c7fe
 +        placed: BlockStateId,
 +        face: Direction,
 +        sneaking: bool,
-+    ) -> Result<BlockStateId> {
++    ) -> GameResult<BlockStateId> {
 +        let registry = self.pack.assets.registry;
 +        let [x, y, z] = target;
 +        let mut shaft = None;
