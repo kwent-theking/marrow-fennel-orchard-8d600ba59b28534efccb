@@ -903,7 +903,7 @@ index fbb1363..7ed8357 100644
      // target come back with the mob.
      if persistent_anger(m.species()) {
 diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
-index 5d11854..7ff2389 100644
+index 5d11854..3a9481b 100644
 --- a/crates/horizon-client/src/game.rs
 +++ b/crates/horizon-client/src/game.rs
 @@ -43,6 +43,10 @@ mod creaking;
@@ -994,7 +994,36 @@ index 5d11854..7ff2389 100644
              if self.use_pumpkin(hit.pos, hit.face, held.as_ref())? {
                  self.swing_arm();
                  return Ok(true);
-@@ -6012,6 +6034,7 @@ impl Game<'_> {
+@@ -4850,6 +4872,16 @@ impl Game<'_> {
+         {
+             return Ok(false);
+         }
++        if let Some(hit) = block_hit
++            && !sneaking
++            && stack.item.as_ref() == "create:wrench"
++            && self.use_aeronautics_wrench(hit)?
++        {
++            self.trigger_block("minecraft:item_used_on_block", hit.pos, &stack);
++            self.stats.add("used", &stack.item, 1);
++            self.swing_arm();
++            return Ok(true);
++        }
+         // ItemStack.useOn: after the block's own useItemOn/useWithoutItem
+         // passed. DebugStickItem.useOn cycles the selected property.
+         if let Some(hit) = block_hit
+@@ -5001,6 +5033,11 @@ impl Game<'_> {
+             return Ok(true);
+         };
+         let target = [pos.x, pos.y, pos.z];
++        let state = if stack.item.as_ref() == horizon_client::mod_content::AERO_ANDESITE_PROPELLER {
++            self.orient_andesite_propeller(target, state, face, sneaking)?
++        } else {
++            state
++        };
+         let state = self.apply_item_block_state(target, state, &stack)?;
+         if let Some(entity) = BlockEntity::for_block(&self.res.facts().get(state).name) {
+             let key = (target[0], target[1], target[2]);
+@@ -6012,6 +6049,7 @@ impl Game<'_> {
          horizon_client::spans::time("postprocess_chunks", || self.postprocess_chunks())?;
          if running {
              horizon_client::spans::time("tick_blocks", || self.tick_blocks())?;
@@ -1002,7 +1031,7 @@ index 5d11854..7ff2389 100644
          }
          if running {
              horizon_client::spans::time("tick_paintings", || self.tick_paintings());
-@@ -6853,11 +6876,20 @@ impl Game<'_> {
+@@ -6853,11 +6891,20 @@ impl Game<'_> {
              Screen::DialogWarning => self.draw_dialog_warning(&mut batch),
              Screen::CommandBlock => self.draw_command_block(&mut batch),
              Screen::Inventory => {
@@ -1026,7 +1055,7 @@ index 5d11854..7ff2389 100644
              }
              Screen::Chat => self.draw_chat_screen(&mut batch),
              Screen::Playing | Screen::Options | Screen::Win => {}
-@@ -7297,6 +7329,7 @@ impl Game<'_> {
+@@ -7297,6 +7344,7 @@ impl Game<'_> {
          self.last_inv_click = None;
      }
      pub(super) fn close_container(&mut self) {
@@ -1034,7 +1063,7 @@ index 5d11854..7ff2389 100644
          self.mod_browser_closed();
          self.reset_inventory_clicks();
          self.close_station();
-@@ -8035,6 +8068,10 @@ impl Game<'_> {
+@@ -8035,6 +8083,10 @@ impl Game<'_> {
      fn inventory_press(&mut self, right: bool) {
          use horizon_client::container_screen::Target;
          use horizon_client::menu::Input;
@@ -1045,7 +1074,7 @@ index 5d11854..7ff2389 100644
          if self.mod_menu_press(u8::from(right)) {
              self.inv_clicks.skip_release();
              return;
-@@ -8431,7 +8468,11 @@ impl Game<'_> {
+@@ -8431,7 +8483,11 @@ impl Game<'_> {
          }
      }
      fn click_inventory(&mut self, right: bool) {
@@ -1058,7 +1087,7 @@ index 5d11854..7ff2389 100644
              return;
          }
          if self.recipe_book_click(right) {
-@@ -8838,6 +8879,7 @@ impl Game<'_> {
+@@ -8838,6 +8894,7 @@ impl Game<'_> {
              // Block entities outside the view frustum are skipped (with a
              // block of margin for models larger than their block).
              let view = self.view_frustum;
@@ -1066,7 +1095,7 @@ index 5d11854..7ff2389 100644
              // Beams and structure outlines reach far outside their block
              // (BlockEntityRenderer.shouldRenderOffScreen): never culled.
              let off_screen = |state: u32| {
-@@ -8850,18 +8892,18 @@ impl Game<'_> {
+@@ -8850,18 +8907,18 @@ impl Game<'_> {
                          | "minecraft:test_instance_block"
                  )
              };
@@ -1091,7 +1120,7 @@ index 5d11854..7ff2389 100644
              });
              if self.entity_culler.is_some() || self.pack_ids.is_some() {
                  for block in visible {
-@@ -8879,6 +8921,24 @@ impl Game<'_> {
+@@ -8879,6 +8936,24 @@ impl Game<'_> {
                      .block_entity_render()
                      .render(&scene, visible, &mut out);
              }
@@ -1116,7 +1145,7 @@ index 5d11854..7ff2389 100644
              self.mark_stage(out.len(), "DESTROY");
              for &(pos, stage) in &cracks {
                  if self.plot_level(pos).is_some() {
-@@ -9871,6 +9931,7 @@ impl Game<'_> {
+@@ -9871,6 +9946,7 @@ impl Game<'_> {
          self.selected = level.selected_slot.clamp(0, 8) as usize;
          self.streaming = streaming;
          self.world = world;
@@ -1124,7 +1153,7 @@ index 5d11854..7ff2389 100644
          self.inventory = inventory;
          self.save = save;
          self.level = level;
-@@ -10012,6 +10073,7 @@ impl Game<'_> {
+@@ -10012,6 +10088,7 @@ impl Game<'_> {
          world.watched = std::mem::take(&mut self.world.watched);
          self.streaming = streaming;
          self.world = world;
@@ -1132,7 +1161,7 @@ index 5d11854..7ff2389 100644
          self.save = save;
          self.dim = target;
          self.level.dimension = target.id().to_owned();
-@@ -10258,6 +10320,9 @@ impl Game<'_> {
+@@ -10258,6 +10335,9 @@ impl Game<'_> {
      /// Let go of every entity of the level (saved first): the next world
      /// opened must not inherit them, nor save them as its own.
      fn clear_entities(&mut self) {
@@ -1142,7 +1171,7 @@ index 5d11854..7ff2389 100644
          self.mobs.clear();
          self.dropped.clear();
          self.orbs.clear();
-@@ -12003,6 +12068,9 @@ impl Game<'_> {
+@@ -12003,6 +12083,9 @@ impl Game<'_> {
      fn creative_origin(batch: &HudBatch) -> (f32, f32) {
          batch.centered_origin(Creative::WIDTH, Creative::HEIGHT)
      }
@@ -1152,7 +1181,7 @@ index 5d11854..7ff2389 100644
      /// A creative tab's title: `itemGroup.*`, else the export's English title.
      fn creative_tab_title(&self, tab: &horizon_client::creative::Tab) -> String {
          horizon_client::creative::item_group_key(&tab.id)
-@@ -12054,8 +12122,15 @@ impl Game<'_> {
+@@ -12054,8 +12137,15 @@ impl Game<'_> {
          let (ox, oy) = Self::creative_origin(batch);
          let selected = self.creative_screen.selected;
          // Only what is drawn of the tabs: their stacks stay where they are.
@@ -1170,7 +1199,7 @@ index 5d11854..7ff2389 100644
          let tab_sprite = |t: &horizon_client::creative::Tab, on: bool| {
              format!(
                  "gui/sprites/container/creative_inventory/tab_{}_{}_{}",
-@@ -12073,8 +12148,8 @@ impl Game<'_> {
+@@ -12073,8 +12163,8 @@ impl Game<'_> {
              rgba(16, 16, 16, 160),
          );
          // Unselected tabs behind the panel, then the panel, then the selected tab.
@@ -1181,7 +1210,7 @@ index 5d11854..7ff2389 100644
                  let (tx, ty) = Creative::tab_position(t);
                  batch.sprite(&self.gui.atlas, &tab_sprite(t, false), ox + tx, oy + ty);
                  let mouse = (self.cursor.0 - ox, self.cursor.1 - oy);
-@@ -12099,7 +12174,7 @@ impl Game<'_> {
+@@ -12099,7 +12189,7 @@ impl Game<'_> {
          }
          let (tx, ty) = Creative::tab_position(tab);
          batch.sprite(&self.gui.atlas, &tab_sprite(tab, true), ox + tx, oy + ty);
@@ -1190,7 +1219,7 @@ index 5d11854..7ff2389 100644
              let (tx, ty) = Creative::tab_position(t);
              let stack = ItemStack {
                  item: Arc::from(t.icon.as_str()),
-@@ -12117,6 +12192,14 @@ impl Game<'_> {
+@@ -12117,6 +12207,14 @@ impl Game<'_> {
          let atlas = &self.gui.atlas;
          if !tab.inventory {
              let title = self.creative_tab_title(tab);
@@ -1205,7 +1234,7 @@ index 5d11854..7ff2389 100644
              batch.text(
                  atlas,
                  &title,
-@@ -12126,6 +12209,22 @@ impl Game<'_> {
+@@ -12126,6 +12224,22 @@ impl Game<'_> {
                  false,
              );
          }
@@ -1228,7 +1257,7 @@ index 5d11854..7ff2389 100644
          if tab.search {
              // CreativeModeInventoryScreen: an unbordered EditBox of 50 at (82, 6).
              let search = &mut self.creative_screen.search;
-@@ -12219,7 +12318,7 @@ impl Game<'_> {
+@@ -12219,7 +12333,7 @@ impl Game<'_> {
                  oy + Creative::SCROLL_Y + self.creative_screen.scroller_offset(),
              );
          }
@@ -1237,7 +1266,7 @@ index 5d11854..7ff2389 100644
              let (tx, ty) = Creative::tab_position(t);
              if self.cursor.0 >= ox + tx
                  && self.cursor.0 < ox + tx + 26.0
-@@ -12273,6 +12372,9 @@ impl Game<'_> {
+@@ -12273,6 +12387,9 @@ impl Game<'_> {
              && cursor.1 < oy + y + 16.0
      }
      fn click_creative(&mut self, right: bool) {
@@ -1247,7 +1276,7 @@ index 5d11854..7ff2389 100644
          let Some(size) = self
              .renderer
              .as_ref()
-@@ -12283,16 +12385,29 @@ impl Game<'_> {
+@@ -12283,16 +12400,29 @@ impl Game<'_> {
          let batch = HudBatch::new(size);
          let (ox, oy) = Self::creative_origin(&batch);
          let (cx, cy) = self.cursor;
@@ -1287,7 +1316,7 @@ index 5d11854..7ff2389 100644
          }
          if self.creative_inventory_open() {
              if Self::creative_trash_hovered(&batch, self.cursor) {
-@@ -13198,6 +13313,16 @@ impl Game<'_> {
+@@ -13198,6 +13328,16 @@ impl Game<'_> {
      }
      /// A key press while a world is open (keyboard or control socket).
      fn key_pressed(&mut self, key: KeyCode) -> Result<()> {
@@ -1304,7 +1333,7 @@ index 5d11854..7ff2389 100644
          if self.mod_menu_key(key) {
              return Ok(());
          }
-@@ -13966,6 +14091,7 @@ impl ApplicationHandler for Game<'_> {
+@@ -13966,6 +14106,7 @@ impl ApplicationHandler for Game<'_> {
                          }) * wheel_sensitivity
                      };
                      let d = scaled(raw_y) as f32;
@@ -1312,7 +1341,7 @@ index 5d11854..7ff2389 100644
                      if self.dialog_open() {
                          self.dialog_scroll(d);
                      } else if self.code_of_conduct.is_some() {
-@@ -14349,6 +14475,13 @@ impl ApplicationHandler for Game<'_> {
+@@ -14349,6 +14490,13 @@ impl ApplicationHandler for Game<'_> {
                  WindowEvent::KeyboardInput { event, .. } if self.book.is_some() => {
                      self.book_key(&event)
                  }
@@ -1326,7 +1355,7 @@ index 5d11854..7ff2389 100644
                  WindowEvent::KeyboardInput { event, .. }
                      if self.screen == Screen::Creative
                          && self.creative_screen.tab().search
-@@ -15082,6 +15215,8 @@ impl<'a> Game<'a> {
+@@ -15082,6 +15230,8 @@ impl<'a> Game<'a> {
              spawn_wait: Vec::new(),
              mobs: Vec::new(),
              creatures: Default::default(),
@@ -1335,7 +1364,7 @@ index 5d11854..7ff2389 100644
              sculk: Default::default(),
              raiding: Default::default(),
              attack_ticks: 100,
-@@ -15243,6 +15378,7 @@ impl<'a> Game<'a> {
+@@ -15243,6 +15393,7 @@ impl<'a> Game<'a> {
              mods: Default::default(),
              recipe_tables: Default::default(),
              panel: Default::default(),
@@ -1343,7 +1372,7 @@ index 5d11854..7ff2389 100644
              native_shaders: Default::default(),
              sky_darken_memo: Default::default(),
              persist: Default::default(),
-@@ -16137,8 +16273,28 @@ fn load_world_rest(
+@@ -16137,8 +16288,28 @@ fn load_world_rest(
          horizon_client::mobs::gecko::load(root);
          horizon_client::mobs::modded::load();
          horizon_client::player_anim::load(root);
@@ -1374,7 +1403,7 @@ index 5d11854..7ff2389 100644
              .into_iter()
              .map(|(k, v)| (k, Arc::new(v)))
              .collect()
-@@ -16150,6 +16306,8 @@ fn load_world_rest(
+@@ -16150,6 +16321,8 @@ fn load_world_rest(
          transformers,
          providers,
          block_entity_render,
@@ -1916,10 +1945,10 @@ index 0000000..bea7cb8
 +}
 diff --git a/crates/horizon-client/src/game/create_drive.rs b/crates/horizon-client/src/game/create_drive.rs
 new file mode 100644
-index 0000000..09702de
+index 0000000..48d4f25
 --- /dev/null
 +++ b/crates/horizon-client/src/game/create_drive.rs
-@@ -0,0 +1,294 @@
+@@ -0,0 +1,314 @@
 +//! Rotation for the native Create blocks supported by the integrated server.
 +
 +use horizon_core::geometry::{Axis, Direction, Vec3};
@@ -1934,6 +1963,7 @@ index 0000000..09702de
 +    Cogwheel(Axis),
 +    Clutch { axis: Axis, powered: bool },
 +    Press(Axis),
++    Propeller(Direction),
 +    WaterWheel { axis: Axis, rpm: f32 },
 +}
 +
@@ -1980,10 +2010,12 @@ index 0000000..09702de
 +}
 +
 +impl DriveNode {
-+    fn has_shaft(self, face: Direction) -> bool {
++    pub(super) fn has_shaft(self, face: Direction) -> bool {
 +        let facing_axis = direction_axis(face);
 +        match self {
 +            Self::Motor { facing, .. } => facing == face,
++            // BasePropellerBlock.hasShaftTowards: the shaft is behind the blades.
++            Self::Propeller(facing) => facing.opposite() == face,
 +            Self::Shaft(axis)
 +            | Self::Cogwheel(axis)
 +            | Self::Clutch { axis, powered: false }
@@ -2016,7 +2048,7 @@ index 0000000..09702de
 +    }
 +}
 +
-+fn neighbor((x, y, z): Pos, face: Direction) -> Option<Pos> {
++pub(super) fn neighbor((x, y, z): Pos, face: Direction) -> Option<Pos> {
 +    let [dx, dy, dz] = face.normal();
 +    Some((x.checked_add(dx)?, y.checked_add(dy)?, z.checked_add(dz)?))
 +}
@@ -2157,6 +2189,23 @@ index 0000000..09702de
 +    }
 +
 +    #[test]
++    fn propeller_only_accepts_rotation_through_the_back() {
++        for facing in Direction::ALL {
++            for face in Direction::ALL {
++                let mut nodes = BTreeMap::from([((0, 0, 0), DriveNode::Propeller(facing))]);
++                let input = neighbor((0, 0, 0), face).unwrap();
++                nodes.insert(input, motor(face.opposite()));
++                let expected = if face == facing.opposite() {
++                    motor_rpm(facing)
++                } else {
++                    0.0
++                };
++                assert_eq!(solve(&nodes)[&(0, 0, 0)], expected);
++            }
++        }
++    }
++
++    #[test]
 +    fn meshed_small_gears_reverse_through_a_loop() {
 +        let gear = DriveNode::Cogwheel(Axis::X);
 +        let nodes = BTreeMap::from([
@@ -2216,18 +2265,19 @@ index 0000000..09702de
 +}
 diff --git a/crates/horizon-client/src/game/create_machines.rs b/crates/horizon-client/src/game/create_machines.rs
 new file mode 100644
-index 0000000..afe7b2f
+index 0000000..0c7c7fe
 --- /dev/null
 +++ b/crates/horizon-client/src/game/create_machines.rs
-@@ -0,0 +1,235 @@
+@@ -0,0 +1,375 @@
 +//! Authoritative native Create drive state and its block-entity snapshots.
 +use super::{
-+    Game,
++    Game, Hit,
 +    create_drive::{self, DriveNode},
 +};
 +use horizon_client::{
++    Result,
 +    chunk::{MIN_Y, Section},
-+    mod_content::{CREATE_DRIVES, CREATE_PRESS},
++    mod_content::{AERO_ANDESITE_PROPELLER, CREATE_DRIVES, CREATE_PRESS},
 +    motion::FluidResources,
 +    world::{MachineState, World},
 +};
@@ -2236,6 +2286,7 @@ index 0000000..afe7b2f
 +    position::BlockPos,
 +};
 +use horizon_world::{
++    chunk::BlockState,
 +    fluid::{FluidKind, FluidState},
 +    fluid_flow::{FluidFlowWorld, flow_at},
 +    registry::{BlockRegistry, BlockStateId},
@@ -2261,30 +2312,37 @@ index 0000000..afe7b2f
 +    presses: BTreeMap<Pos, f32>,
 +}
 +
++fn direction_name(direction: Direction) -> &'static str {
++    match direction {
++        Direction::Down => "down",
++        Direction::Up => "up",
++        Direction::North => "north",
++        Direction::South => "south",
++        Direction::West => "west",
++        Direction::East => "east",
++    }
++}
++
++fn facing(state: &BlockState) -> Option<Direction> {
++    let value = state.properties.get("facing")?;
++    Direction::ALL
++        .into_iter()
++        .find(|&direction| direction_name(direction) == value.as_str())
++}
++
 +fn drive_node(registry: &BlockRegistry, id: u32) -> Option<DriveNode> {
 +    let state = registry.state(BlockStateId(id))?;
-+    let facing = || {
-+        Some(match state.properties.get("facing")?.as_str() {
-+            "down" => Direction::Down,
-+            "up" => Direction::Up,
-+            "north" => Direction::North,
-+            "south" => Direction::South,
-+            "west" => Direction::West,
-+            "east" => Direction::East,
-+            _ => return None,
-+        })
-+    };
 +    let axis = || {
 +        match state.properties.get("axis").map(String::as_str) {
 +            Some("x") => Some(Axis::X),
 +            Some("y") => Some(Axis::Y),
 +            Some("z") => Some(Axis::Z),
-+            _ => facing().map(create_drive::direction_axis),
++            _ => facing(state).map(create_drive::direction_axis),
 +        }
 +    };
 +    Some(match state.name.as_str() {
 +        "create:creative_motor" => {
-+            let facing = facing()?;
++            let facing = facing(state)?;
 +            DriveNode::Motor { facing, rpm: create_drive::motor_rpm(facing) }
 +        }
 +        "create:shaft" => DriveNode::Shaft(axis()?),
@@ -2292,8 +2350,46 @@ index 0000000..afe7b2f
 +        "create:clutch" => DriveNode::Clutch { axis: axis()?, powered: false },
 +        "create:water_wheel" => DriveNode::WaterWheel { axis: axis()?, rpm: 0.0 },
 +        CREATE_PRESS => DriveNode::Press(axis()?),
++        AERO_ANDESITE_PROPELLER => DriveNode::Propeller(facing(state)?),
 +        _ => return None,
 +    })
++}
++
++fn direction_vector(direction: Direction) -> Vec3 {
++    let [x, y, z] = direction.normal().map(f64::from);
++    Vec3::new(x, y, z)
++}
++
++fn wrench_propeller(state: &mut BlockState, hit: &Hit) -> bool {
++    let Some(facing) = facing(state) else {
++        return false;
++    };
++    let front = facing.normal();
++    let from_center = Vec3::new(
++        hit.point[0] - f64::from(hit.pos[0]) - 0.5,
++        hit.point[1] - f64::from(hit.pos[1]) - 0.5,
++        hit.point[2] - f64::from(hit.pos[2]) - 0.5,
++    );
++    // Aeronautics BasePropellerBlock.onWrenched flips blade pitch at the front.
++    if hit.face == front || from_center.dot(direction_vector(facing)) > 0.0 {
++        let Some(reversed) = state.properties.get_mut("reversed") else {
++            return false;
++        };
++        *reversed = if reversed.as_str() == "true" { "false" } else { "true" }.into();
++    } else {
++        // Create IWrenchable rotates a directional block around the clicked axis.
++        let [x, y, z] = hit.face.map(|value| f64::from(value.abs()));
++        let axis = Vec3::new(x, y, z);
++        let rotated = direction_vector(facing).cross(axis);
++        if rotated == Vec3::ZERO {
++            return false;
++        }
++        state.properties.insert(
++            "facing".into(),
++            direction_name(Direction::approximate_nearest(rotated)).into(),
++        );
++    }
++    true
 +}
 +
 +impl CreateMachines {
@@ -2379,6 +2475,67 @@ index 0000000..afe7b2f
 +}
 +
 +impl Game<'_> {
++    pub(super) fn use_aeronautics_wrench(&mut self, hit: &Hit) -> Result<bool> {
++        if !self.may_build() {
++            return Ok(false);
++        }
++        let registry = self.pack.assets.registry;
++        let [x, y, z] = hit.pos;
++        let Some(mut state) = registry.state(self.world.block(x, y, z)).cloned() else {
++            return Ok(false);
++        };
++        if state.name != AERO_ANDESITE_PROPELLER || !wrench_propeller(&mut state, hit) {
++            return Ok(false);
++        }
++        let next = registry.resolve(&state)?;
++        self.level_set(hit.pos, next)?;
++        self.audio.play(
++            "create:wrench_rotate",
++            Some(hit.pos.map(|coordinate| f64::from(coordinate) + 0.5)),
++            1.0,
++            1.0,
++        );
++        Ok(true)
++    }
++
++    pub(super) fn orient_andesite_propeller(
++        &mut self,
++        target: [i32; 3],
++        placed: BlockStateId,
++        face: Direction,
++        sneaking: bool,
++    ) -> Result<BlockStateId> {
++        let registry = self.pack.assets.registry;
++        let [x, y, z] = target;
++        let mut shaft = None;
++        for toward in Direction::ALL {
++            let Some((x, y, z)) = create_drive::neighbor((x, y, z), toward) else {
++                continue;
++            };
++            let part = drive_node(registry, self.world.block(x, y, z).0);
++            if part.is_some_and(|part| part.has_shaft(toward.opposite())) {
++                if shaft.is_some_and(|previous| {
++                    create_drive::direction_axis(previous) != create_drive::direction_axis(toward)
++                }) {
++                    shaft = None;
++                    break;
++                }
++                shaft = Some(toward);
++            }
++        }
++        // BasePropellerBlock.getStateForPlacement prefers a connectable shaft.
++        // Without one, its back faces the clicked block. Sneaking flips it.
++        let back = shaft.unwrap_or(face.opposite());
++        let direction = if sneaking { back } else { back.opposite() };
++        let oriented = self
++            .with_props(placed, &[("facing", direction_name(direction))])
++            .unwrap_or(placed);
++        if oriented != placed {
++            self.level_set(target, oriented)?;
++        }
++        Ok(oriented)
++    }
++
 +    pub(super) fn reset_create_machines(&mut self) {
 +        self.create_machines = CreateMachines::default();
 +        self.create_presses = Default::default();
@@ -2453,6 +2610,38 @@ index 0000000..afe7b2f
 +            }
 +        }
 +        self.create_machines.presses = presses;
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn wrench_reverses_at_the_blades_and_rotates_from_behind() {
++        let mut state = BlockState {
++            name: AERO_ANDESITE_PROPELLER.into(),
++            properties: [
++                ("facing".to_owned(), "east".to_owned()),
++                ("reversed".to_owned(), "false".to_owned()),
++            ]
++            .into_iter()
++            .collect(),
++        };
++        let front = Hit::world([0, 0, 0], [1, 0, 0], [1.0, 0.5, 0.5]);
++        let side_at_front = Hit::world([0, 0, 0], [0, 1, 0], [0.75, 1.0, 0.5]);
++        let side_at_back = Hit::world([0, 0, 0], [0, 1, 0], [0.25, 1.0, 0.5]);
++        assert!(wrench_propeller(&mut state, &front));
++        assert_eq!(state.properties["reversed"], "true");
++        assert_eq!(facing(&state), Some(Direction::East));
++
++        assert!(wrench_propeller(&mut state, &side_at_front));
++        assert_eq!(state.properties["reversed"], "false");
++        assert_eq!(facing(&state), Some(Direction::East));
++
++        assert!(wrench_propeller(&mut state, &side_at_back));
++        assert_eq!(state.properties["reversed"], "false");
++        assert_eq!(facing(&state), Some(Direction::South));
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/create_press.rs b/crates/horizon-client/src/game/create_press.rs
@@ -18868,15 +19057,16 @@ index c1c77ae..e86cf20 100644
          light,
          data,
 diff --git a/crates/horizon-client/src/mod_content.rs b/crates/horizon-client/src/mod_content.rs
-index f8dbe34..5d5959a 100644
+index f8dbe34..7f37928 100644
 --- a/crates/horizon-client/src/mod_content.rs
 +++ b/crates/horizon-client/src/mod_content.rs
-@@ -36,6 +36,23 @@ mod reuse;
+@@ -36,6 +36,25 @@ mod reuse;
  mod server;
  pub use reuse::installed_resource_root;
  
 +pub const CREATE_DEPOT: &str = "create:depot";
 +pub const CREATE_PRESS: &str = "create:mechanical_press";
++pub const AERO_ANDESITE_PROPELLER: &str = "aeronautics:andesite_propeller";
 +pub const CREATE_DRIVES: &[&str] = &[
 +    "create:creative_motor",
 +    "create:shaft",
@@ -18884,6 +19074,7 @@ index f8dbe34..5d5959a 100644
 +    "create:clutch",
 +    "create:water_wheel",
 +    CREATE_PRESS,
++    AERO_ANDESITE_PROPELLER,
 +];
 +
 +pub fn create_block_entity_type(name: &str) -> Option<&'static str> {
@@ -18895,7 +19086,7 @@ index f8dbe34..5d5959a 100644
  /// A content mod to put in the root: its id and content.
  pub struct ContentMod {
      pub id: String,
-@@ -249,6 +266,7 @@ impl Rename {
+@@ -249,6 +268,7 @@ impl Rename {
  struct NewBlock<'a> {
      decl: &'a Block,
      rename: Rename,
@@ -18903,7 +19094,38 @@ index f8dbe34..5d5959a 100644
      /// The template's item, if it has one.
      item: Option<String>,
      /// False when its shipped model hides less than its template: no opaque
-@@ -309,6 +327,7 @@ enum Rows {
+@@ -266,6 +286,22 @@ struct NewBlock<'a> {
+     /// the template's own.
+     donors: Vec<u32>,
+ }
++
++impl NewBlock<'_> {
++    fn state_count(&self) -> usize {
++        if self.decl.states.is_empty() {
++            self.rename.states.len()
++        } else {
++            self.decl.states.len()
++        }
++    }
++
++    fn template_rows(&self) -> impl Iterator<Item = u32> + '_ {
++        let start = self.rename.states.start;
++        let distinct = self.decl.states.is_empty();
++        (0..self.state_count()).map(move |index| start + if distinct { index as u32 } else { 0 })
++    }
++}
+ /// Whether a declared block may keep its template's occlusion. A template
+ /// that hides what is behind it as a full cube (stone, logs, furnaces,
+ /// pumpkins: often picked only for matching properties) passes that on only
+@@ -303,12 +339,15 @@ enum Rows {
+     Behaviours,
+     /// `structure-blocks.json`'s `full_block`.
+     FullBlock,
++    /// `structure-blocks.json`'s rotation and mirror maps.
++    Transform,
+     Other,
+ }
+ 
  struct Plan<'a> {
      blocks: Vec<NewBlock<'a>>,
      items: Vec<NewItem>,
@@ -18911,7 +19133,7 @@ index f8dbe34..5d5959a 100644
      /// Vanilla's state count (the tables' length before).
      states: usize,
      /// Each vanilla block's default state.
-@@ -349,6 +368,13 @@ fn read_json(path: &Path) -> Result<J> {
+@@ -349,6 +388,13 @@ fn read_json(path: &Path) -> Result<J> {
  }
  
  impl<'a> Plan<'a> {
@@ -18925,8 +19147,34 @@ index f8dbe34..5d5959a 100644
      /// The plan, with the blocks of the server's state table at
      /// `server_table` that no mod declares after the declared ones.
      fn new(base: &Path, mods: &'a [ContentMod], server_table: Option<&Path>) -> Result<Self> {
-@@ -422,6 +448,9 @@ impl<'a> Plan<'a> {
-                 blocks.push(NewBlock {
+@@ -393,12 +439,19 @@ impl<'a> Plan<'a> {
+                 if defaults.contains_key(&decl.id) {
+                     return Err(format!("{}: {} is already a block", m.id, decl.id).into());
+                 }
+-                let states = range(&decl.template).ok_or_else(|| {
++                let mut states = range(&decl.template).ok_or_else(|| {
+                     format!("{}: template {} is not a block", decl.id, decl.template)
+                 })?;
++                if !decl.states.is_empty() {
++                    let default = defaults
++                        .get(&decl.template)
++                        .copied()
++                        .filter(|id| states.contains(id))
++                        .ok_or_else(|| format!("{}: no valid template default", decl.id))?;
++                    states = default..default + 1;
++                }
+                 let mut rename = Rename::new(&decl.template, &decl.id);
+                 rename.first = next;
+-                next += states.len() as u32;
+                 rename.states = states;
+                 if let Some(s) = &decl.properties.sounds {
+                     if !defaults.contains_key(s) {
+@@ -419,15 +472,20 @@ impl<'a> Plan<'a> {
+                 } else {
+                     (true, false, None)
+                 };
+-                blocks.push(NewBlock {
++                let block = NewBlock {
                      decl,
                      rename,
 +                    gecko_model: crate::gecko_blocks::has_render_assets(&decl.id, |path| {
@@ -18935,7 +19183,45 @@ index f8dbe34..5d5959a 100644
                      item: None,
                      opaque_cube,
                      open_collision,
-@@ -518,25 +547,48 @@ impl<'a> Plan<'a> {
+                     shape_donor,
+                     donors: Vec::new(),
+-                });
++                };
++                next += block.state_count() as u32;
++                blocks.push(block);
+             }
+         }
+         if next > MAX_STATES {
+@@ -435,7 +493,7 @@ impl<'a> Plan<'a> {
+             for b in &blocks {
+                 *by_mod
+                     .entry(&b.decl.id[..b.decl.id.find(':').unwrap_or(0)])
+-                    .or_default() += b.rename.states.len() as u32;
++                    .or_default() += b.state_count() as u32;
+             }
+             let list: Vec<String> = by_mod.iter().map(|(m, n)| format!("{m} {n}")).collect();
+             return Err(format!(
+@@ -479,10 +537,15 @@ impl<'a> Plan<'a> {
+                     continue;
+                 };
+                 b.donors = b
+-                    .rename
+-                    .states
+-                    .clone()
+-                    .map(|id| donor.closest(&server::state_properties(&fact_rows[id as usize])))
++                    .template_rows()
++                    .enumerate()
++                    .map(|(index, id)| {
++                        let properties = match b.decl.states.get(index) {
++                            Some(text) => server::parse_properties(text),
++                            None => server::state_properties(&fact_rows[id as usize]),
++                        };
++                        donor.closest(&properties)
++                    })
+                     .collect();
+             }
+         }
+@@ -518,25 +581,48 @@ impl<'a> Plan<'a> {
          }
          for m in &sorted {
              for i in &m.content.items {
@@ -18991,7 +19277,40 @@ index f8dbe34..5d5959a 100644
              states: names.len(),
              defaults,
              sounds,
-@@ -679,6 +731,13 @@ impl<'a> Plan<'a> {
+@@ -587,13 +673,18 @@ impl<'a> Plan<'a> {
+         }
+         for b in &self.blocks {
+             let renames = self.renames(b);
+-            for (i, id) in b.rename.states.clone().enumerate() {
++            for (i, id) in b.template_rows().enumerate() {
+                 let mut row = vanilla[id as usize].clone();
+                 for r in &renames {
+                     row.rename(r, ids);
+                 }
+                 let donor = b.donors.get(i).and_then(|&d| vanilla.get(d as usize));
+                 match (rows, donor) {
++                    (Rows::Facts, _) => {
++                        if let Some(text) = b.decl.states.get(i) {
++                            server::set_state_properties(&mut row, &b.decl.id, text);
++                        }
++                    }
+                     (Rows::Gameplay, _) => {
+                         row.set("id", J::Num((b.rename.first + i as u32).into()));
+                         if !b.decl.item {
+@@ -615,6 +706,12 @@ impl<'a> Plan<'a> {
+                     (Rows::FullBlock, None) if b.open_collision => {
+                         row = J::Bool(false);
+                     }
++                    (Rows::Transform, _) if !b.decl.states.is_empty() => {
++                        // Neutral template transforms keep the custom state's properties.
++                        if let J::Arr(transforms) = &mut row {
++                            transforms.fill(J::Num((b.rename.first + i as u32).into()));
++                        }
++                    }
+                     _ => {}
+                 }
+                 emit(row)?;
+@@ -679,6 +776,13 @@ impl<'a> Plan<'a> {
  
      /// The declared properties, on a gameplay row.
      fn override_gameplay(&self, b: &NewBlock, row: &mut J) {
@@ -19005,7 +19324,41 @@ index f8dbe34..5d5959a 100644
          let p = &b.decl.properties;
          if let Some(v) = p.hardness {
              row.set("hardness", J::f64(v as f64));
-@@ -884,18 +943,32 @@ impl<'a> Plan<'a> {
+@@ -856,9 +960,12 @@ impl<'a> Plan<'a> {
+             }
+             "model-states.json" => {
+                 self.names(doc, false);
++                for b in self.blocks.iter().filter(|b| !b.decl.states.is_empty()) {
++                    doc.set(&b.decl.id, server::model_states(&b.decl.states));
++                }
+                 // The server's states, so each binds its own blockstate as there.
+                 for b in &self.server {
+-                    doc.set(&b.name, server::model_states(b));
++                    doc.set(&b.name, server::model_states(&b.states));
+                 }
+             }
+             "landing-definitions.json" | "worldgen/blocks/survival-rules.json" => {
+@@ -868,10 +975,15 @@ impl<'a> Plan<'a> {
+             "render-definitions.json" => {
+                 self.names(doc, true);
+                 for b in &self.blocks {
+-                    if !b.opaque_cube
+-                        && let Some(v) = doc.get_mut(&b.decl.id)
+-                    {
+-                        v.set("can_occlude", J::Bool(false));
++                    if let Some(v) = doc.get_mut(&b.decl.id) {
++                        if !b.opaque_cube {
++                            v.set("can_occlude", J::Bool(false));
++                        }
++                        if !b.decl.states.is_empty() {
++                            v.set("default", J::Num(b.rename.first.into()));
++                            let ids = b.rename.first..b.rename.first + b.state_count() as u32;
++                            v.set("states", J::Arr(ids.map(|id| J::Num(id.into())).collect()));
++                        }
+                     }
+                 }
+                 self.server_render(doc);
+@@ -884,18 +996,32 @@ impl<'a> Plan<'a> {
              }
              "items.json" => self.items(doc, true)?,
              "registries.json" => {
@@ -19040,7 +19393,7 @@ index f8dbe34..5d5959a 100644
                      let Some(J::Obj(entries)) =
                          doc.get_mut(registry).and_then(|r| r.get_mut("entries"))
                      else {
-@@ -940,6 +1013,9 @@ impl<'a> Plan<'a> {
+@@ -940,6 +1066,9 @@ impl<'a> Plan<'a> {
                  if let Some(J::Arr(ids)) = doc.at("by_registry/minecraft:block/ids") {
                      ids.extend(new_blocks());
                  }
@@ -19050,7 +19403,63 @@ index f8dbe34..5d5959a 100644
              }
              "mob-data.json" => {}
              "worldgen/block_flags.json" => states(doc, "", false, Rows::Other)?,
-@@ -2509,7 +2585,23 @@ pub fn build_with_server(
+@@ -948,11 +1077,11 @@ impl<'a> Plan<'a> {
+                 for key in ["rotate", "mirror", "full_block"] {
+                     let rows = match key {
+                         "full_block" => Rows::FullBlock,
+-                        _ => Rows::Other,
++                        _ => Rows::Transform,
+                     };
+                     states(doc, key, true, rows)?;
+                 }
+-                let added: usize = self.blocks.iter().map(|b| b.rename.states.len()).sum();
++                let added: usize = self.blocks.iter().map(NewBlock::state_count).sum();
+                 let server: usize = self.server.iter().map(|b| b.states.len()).sum();
+                 doc.set(
+                     "states",
+@@ -972,9 +1101,11 @@ impl<'a> Plan<'a> {
+         mut emit: impl FnMut(Tag) -> std::result::Result<(), E>,
+     ) -> std::result::Result<(), E> {
+         for b in &self.blocks {
+-            for id in b.rename.states.clone() {
++            for (index, id) in b.template_rows().enumerate() {
+                 let mut state = list[id as usize].clone();
+-                if let Some(slot) = state.get_mut("id") {
++                if let Some(text) = b.decl.states.get(index) {
++                    server::set_nbt_state(&mut state, &b.decl.id, text);
++                } else if let Some(slot) = state.get_mut("id") {
+                     *slot = Tag::String(b.decl.id.as_str().into());
+                 }
+                 emit(state)?;
+@@ -994,7 +1125,7 @@ impl<'a> Plan<'a> {
+ 
+     /// How many rows [`Self::emit_nbt_states`] gives for `list`.
+     fn nbt_state_rows(&self, list: &[Tag]) -> usize {
+-        let declared: usize = self.blocks.iter().map(|b| b.rename.states.len()).sum();
++        let declared: usize = self.blocks.iter().map(NewBlock::state_count).sum();
+         let server: usize = self.server.iter().map(|b| b.states.len()).sum();
+         let has_template = list.get(self.template as usize).is_some();
+         declared + if has_template { server } else { 0 }
+@@ -1006,16 +1137,15 @@ impl<'a> Plan<'a> {
+         let is_collision = table_name.ends_with("cached-collision.nbt");
+         let open_shape = a.get(self.open as usize).copied();
+         for b in &self.blocks {
+-            let r = &b.rename.states;
+             if !b.donors.is_empty() {
+                 let shapes: Vec<_> = b.donors.iter().map(|&d| a[d as usize]).collect();
+                 a.extend(shapes);
+             } else if let Some(open_shape) = open_shape
+                 && ((is_occlusion && !b.opaque_cube) || (is_collision && b.open_collision))
+             {
+-                a.extend(std::iter::repeat_n(open_shape, r.len()));
++                a.extend(std::iter::repeat_n(open_shape, b.state_count()));
+             } else {
+-                let copy = a[r.start as usize..r.end as usize].to_vec();
++                let copy: Vec<_> = b.template_rows().map(|id| a[id as usize]).collect();
+                 a.extend(copy);
+             }
+         }
+@@ -2509,7 +2639,23 @@ pub fn build_with_server(
          .collect();
      namespaces.sort();
      overlay.write(MARKER, &serde_json::to_vec(&namespaces)?)?;
@@ -19075,7 +19484,7 @@ index f8dbe34..5d5959a 100644
          overlay.write(crate::content_identity::MARKER, b"1")?;
      }
      overlay.write(WARNINGS, warnings.join("\n").as_bytes())?;
-@@ -2673,6 +2765,7 @@ pub fn resource_root(base: &Path, mods: &[ContentMod], cache: &Path) -> Result<P
+@@ -2673,6 +2819,7 @@ pub fn resource_root(base: &Path, mods: &[ContentMod], cache: &Path) -> Result<P
      let pending = out.join(format!("{STAMP}.{}.tmp", std::process::id()));
      fs::write(&pending, stamp)?;
      fs::rename(&pending, out.join(STAMP))?;
@@ -19083,11 +19492,94 @@ index f8dbe34..5d5959a 100644
      Ok(out)
  }
  
+diff --git a/crates/horizon-client/src/mod_content_server.rs b/crates/horizon-client/src/mod_content_server.rs
+index 9f535c0..3b5ab73 100644
+--- a/crates/horizon-client/src/mod_content_server.rs
++++ b/crates/horizon-client/src/mod_content_server.rs
+@@ -813,10 +813,10 @@ fn full_box(outline: Option<&J>) -> bool {
+ /// The block's `model-states.json` entry: each property's values in the
+ /// order its states first show them, and the states themselves in id
+ /// order, so its own blockstate binds over exactly the server's states.
+-pub(super) fn model_states(b: &ServerBlock) -> J {
++pub(super) fn model_states(texts: &[String]) -> J {
+     let mut schema: Vec<(String, Vec<String>)> = Vec::new();
+-    let mut states = Vec::with_capacity(b.states.len());
+-    for text in &b.states {
++    let mut states = Vec::with_capacity(texts.len());
++    for text in texts {
+         let properties = parse_properties(text);
+         for (key, value) in &properties {
+             let at = match schema.iter().position(|(k, _)| k == key) {
 diff --git a/crates/horizon-client/src/mod_content_tests.rs b/crates/horizon-client/src/mod_content_tests.rs
-index 504f2c1..d8d22a9 100644
+index 504f2c1..fec827d 100644
 --- a/crates/horizon-client/src/mod_content_tests.rs
 +++ b/crates/horizon-client/src/mod_content_tests.rs
-@@ -1755,6 +1755,96 @@ fn tag_entries_naming_missing_vanilla_tags_are_dropped() {
+@@ -1262,7 +1262,8 @@ fn server_base(base: &Path) {
+             "registries.json",
+             r#"{"minecraft:item": {"entries": {"minecraft:stone": {"protocol_id": 1}}},
+                 "minecraft:block": {"entries": {"minecraft:air": {"protocol_id": 0},
+-                "minecraft:stone": {"protocol_id": 1}}}}"#,
++                "minecraft:stone": {"protocol_id": 1}}},
++                "minecraft:block_entity_type": {"entries": {}}}"#,
+         ),
+         (
+             "model-states.json",
+@@ -1318,6 +1319,54 @@ fn server_base(base: &Path) {
+     .unwrap();
+ }
+ 
++#[test]
++fn declared_propeller_keeps_exact_states_and_a_native_block_item() {
++    let scratch = std::env::temp_dir().join(format!("horizon-mod-exact-{}", std::process::id()));
++    let _ = fs::remove_dir_all(&scratch);
++    let base = scratch.join("base");
++    server_base(&base);
++    let mods = vec![folder_mod(
++        &scratch.join("aeronautics"),
++        &[
++            ("horizon-mod.toml", &manifest("aeronautics", "")),
++            (
++                "data/aeronautics/horizon/block/andesite_propeller.json",
++                r#"{"template":"minecraft:stone","states":["facing=north,reversed=false","facing=up,reversed=true"]}"#,
++            ),
++            (
++                "data/aeronautics/horizon/block/other.json",
++                r#"{"template":"minecraft:stone"}"#,
++            ),
++        ],
++    )];
++    let out = scratch.join("out");
++    build_with_server(&base, &mods, None, &out).unwrap();
++    let read = |name: &str| -> serde_json::Value {
++        serde_json::from_slice(&fs::read(out.join(name)).unwrap()).unwrap()
++    };
++    let propeller = AERO_ANDESITE_PROPELLER;
++    let facts = read("facts.json");
++    assert_eq!(facts["defaults"][propeller], 2);
++    assert_eq!(facts["defaults"]["aeronautics:other"], 4);
++    let properties = serde_json::json!({"facing": "up", "reversed": "true"});
++    assert_eq!(facts["states"][3][4]["properties"], properties);
++    assert_eq!(read("model-states.json")[propeller]["states"][1], properties);
++    assert_eq!(
++        read("render-definitions.json")[propeller]["states"],
++        serde_json::json!([2, 3])
++    );
++    let gameplay = read("gameplay-facts.json");
++    assert_eq!(gameplay["states"][3]["block_entity"], true);
++    assert_eq!(gameplay["states"][3]["item"], propeller);
++    assert!(read("items.json")[propeller].is_object());
++    assert!(read("registries.json")["minecraft:block_entity_type"]["entries"][propeller].is_object());
++    assert_eq!(
++        read("worldgen/blocks/structure-blocks.json")["rotate"][3],
++        serde_json::json!([3, 3, 3])
++    );
++    let _ = fs::remove_dir_all(&scratch);
++}
++
+ /// A mod with a declared block, and blockstates for a chair (no cube), a
+ /// brick (a cube through vanilla's parents) and an Every Compat chair.
+ fn furniture_mod(dir: &Path) -> ContentMod {
+@@ -1755,6 +1804,96 @@ fn tag_entries_naming_missing_vanilla_tags_are_dropped() {
      fs::remove_dir_all(&dir).unwrap();
  }
  
@@ -19985,8 +20477,123 @@ index 50eda92..1a9e8ac 100644
          let options = crate::save::WorldGen {
              preset,
              structures: true,
+diff --git a/crates/horizon-mods/src/content.rs b/crates/horizon-mods/src/content.rs
+index fcef41a..00e5021 100644
+--- a/crates/horizon-mods/src/content.rs
++++ b/crates/horizon-mods/src/content.rs
+@@ -92,6 +92,8 @@ struct BlockFile {
+     template: String,
+     #[serde(default)]
+     properties: BlockProperties,
++    #[serde(default)]
++    states: Vec<String>,
+     #[serde(default = "yes")]
+     item: bool,
+ }
+@@ -108,6 +110,9 @@ pub struct Block {
+     /// The vanilla block it copies, `minecraft:<path>`.
+     pub template: String,
+     pub properties: BlockProperties,
++    /// Exact state properties in registry order, with the default first.
++    /// An empty list keeps all the template's states.
++    pub states: Vec<String>,
+     /// Also add a block item with the same id.
+     pub item: bool,
+ }
+@@ -359,6 +364,7 @@ impl Content {
+                 id: block,
+                 template: file.template,
+                 properties: file.properties,
++                states: file.states,
+                 item: file.item,
+             });
+         }
+@@ -419,6 +425,7 @@ fn check_block(file: &BlockFile) -> Result<(), String> {
+             file.template
+         ));
+     }
++    check_block_states(&file.states)?;
+     let p = &file.properties;
+     let finite = |v: Option<f32>| v.is_none_or(f32::is_finite);
+     if !finite(p.hardness) || !finite(p.explosion_resistance) || !finite(p.friction) {
+@@ -445,6 +452,42 @@ fn check_block(file: &BlockFile) -> Result<(), String> {
+     Ok(())
+ }
+ 
++fn check_block_states(states: &[String]) -> Result<(), String> {
++    if states.len() > 256 {
++        return Err("a block can declare at most 256 exact states".into());
++    }
++    let valid = |word: &str| {
++        !word.is_empty()
++            && word.len() <= 64
++            && word
++                .bytes()
++                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
++    };
++    let mut state_keys = BTreeSet::new();
++    let mut distinct = BTreeSet::new();
++    for (index, state) in states.iter().enumerate() {
++        let mut properties = BTreeMap::new();
++        for pair in state.split(',') {
++            let Some((key, value)) = pair.split_once('=') else {
++                return Err("an exact state contains comma-separated key=value pairs".into());
++            };
++            if !valid(key) || !valid(value) || properties.insert(key, value).is_some() {
++                return Err("an exact state must have distinct, valid property keys and values".into());
++            }
++        }
++        let keys: BTreeSet<_> = properties.keys().copied().collect();
++        if index == 0 {
++            state_keys = keys;
++        } else if keys != state_keys {
++            return Err("every exact state must use the same property keys".into());
++        }
++        if !distinct.insert(properties) {
++            return Err("duplicate exact block state".into());
++        }
++    }
++    Ok(())
++}
++
+ fn open_zip(path: &Path) -> Result<zip::ZipArchive<std::fs::File>, String> {
+     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+     zip::ZipArchive::new(file).map_err(|e| e.to_string())
+@@ -531,6 +574,7 @@ capabilities = ["registries"]
+                     sounds: Some("minecraft:amethyst_block".into()),
+                     ..BlockProperties::default()
+                 },
++                states: Vec::new(),
+                 item: true,
+             }]
+         );
+@@ -539,6 +583,24 @@ capabilities = ["registries"]
+         assert!(content.items[0].components.is_empty());
+     }
+ 
++    #[test]
++    fn exact_states_preserve_default_order_and_reject_duplicate_assignments() {
++        let accepted = [
++            "facing=north,reversed=false",
++            "facing=up,reversed=true",
++        ]
++        .map(str::to_owned);
++        check_block_states(&accepted).unwrap();
++        for bad in [
++            "reversed=false,facing=north",
++            "facing=up",
++            "facing=up,reversed=true,reversed=false",
++            "facing=,reversed=true",
++        ] {
++            assert!(check_block_states(&[accepted[0].clone(), bad.into()]).is_err(), "{bad}");
++        }
++    }
++
+     #[test]
+     fn items_patch_their_template_components() {
+         let sword = br#"{"template": "minecraft:iron_sword", "components": {
 diff --git a/crates/horizon-port-pack/src/carry.rs b/crates/horizon-port-pack/src/carry.rs
-index 9e7b04f..0fc4e8a 100644
+index 9e7b04f..fb00a1a 100644
 --- a/crates/horizon-port-pack/src/carry.rs
 +++ b/crates/horizon-port-pack/src/carry.rs
 @@ -75,6 +75,7 @@ pub struct Pack<'a> {
@@ -20047,7 +20654,32 @@ index 9e7b04f..0fc4e8a 100644
      ("distance,persistent,waterlogged", "minecraft:oak_leaves"),
      ("stage", "minecraft:oak_sapling"),
  ];
-@@ -307,6 +342,25 @@ pub fn renamed_ids(v: &mut Value) -> bool {
+@@ -152,6 +187,24 @@ fn carried_block_template(id: &str, name: &str, blockstate: &Value) -> Option<&'
+     block_template(name, blockstate)
+ }
+ 
++const STOCK_PROPELLER: &str = "andesite_propeller";
++
++fn stock_propeller_states(blockstate: &Value) -> Option<Vec<String>> {
++    let variants = blockstate.get("variants")?.as_object()?;
++    let mut states = Vec::new();
++    // North with unreversed blades is the native default.
++    for facing in ["north", "down", "east", "south", "up", "west"] {
++        for reversed in [false, true] {
++            let key = format!("facing={facing},reversed={reversed}");
++            if !variants.contains_key(&key) {
++                return None;
++            }
++            states.push(key);
++        }
++    }
++    (variants.len() == states.len()).then_some(states)
++}
++
+ /// The values a blockstate file tests a property for.
+ fn values(blockstate: &Value, property: &str) -> BTreeSet<String> {
+     let mut out = BTreeSet::new();
+@@ -307,6 +360,25 @@ pub fn renamed_ids(v: &mut Value) -> bool {
      }
  }
  
@@ -20073,7 +20705,7 @@ index 9e7b04f..0fc4e8a 100644
  /// A 1.21.1 advancement in 26.3's shape, in place: an `enter_block`
  /// criterion names its block as `blocks`, which 26.3 reads as a block list.
  /// 26.3 skips the old `block` field, so the criterion matched any block the
-@@ -920,12 +974,22 @@ pub fn carry(
+@@ -920,12 +992,22 @@ pub fn carry(
                  if let Ok(v) = serde_json::from_slice(&bytes) {
                      blockstates.insert(b.to_owned(), v);
                  }
@@ -20101,7 +20733,68 @@ index 9e7b04f..0fc4e8a 100644
              }
          }
          write(&dest, &bytes)?;
-@@ -1836,4 +1900,40 @@ mod tests {
+@@ -986,14 +1068,27 @@ pub fn carry(
+         let text = serde_json::to_vec_pretty(v).unwrap_or_default();
+         write(&decl.join(format!("{kind}/{name}.json")), &text)
+     };
++    if id == "aeronautics"
++        && let Some(states) = blockstates.get(STOCK_PROPELLER).and_then(stock_propeller_states)
++    {
++        let template = "minecraft:stone";
++        write_decl("block", STOCK_PROPELLER, &json!({"template": template, "states": states}))?;
++        report.blocks.insert(STOCK_PROPELLER.to_owned(), template.to_owned());
++    }
+     if let Some(facts) = facts {
+         report.oracle = true;
+         let prefix = format!("{id}:");
+         let mut declared = BTreeSet::new();
++        if report.blocks.contains_key(STOCK_PROPELLER) {
++            declared.insert(format!("{prefix}{STOCK_PROPELLER}"));
++        }
+         for (full, block) in facts.blocks.range(prefix.clone()..) {
+             let Some(b) = full.strip_prefix(&prefix) else {
+                 break;
+             };
++            if report.blocks.contains_key(b) {
++                continue;
++            }
+             let Some(choice) = facts.template(full, allowed) else {
+                 let props: Vec<&str> = block.properties.keys().map(String::as_str).collect();
+                 let why = format!(
+@@ -1104,6 +1199,9 @@ pub fn carry(
+         }
+     } else {
+         for (b, state) in &blockstates {
++            if report.blocks.contains_key(b) {
++                continue;
++            }
+             match carried_block_template(id, b, state) {
+                 Some(t) => {
+                     write_decl("block", b, &json!({"template": t}))?;
+@@ -1485,6 +1583,22 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn stock_propeller_carries_all_twelve_states_with_an_unreversed_default() {
++        let mut variants = serde_json::Map::new();
++        for facing in ["down", "east", "north", "south", "up", "west"] {
++            for reversed in [false, true] {
++                variants.insert(format!("facing={facing},reversed={reversed}"), json!({}));
++            }
++        }
++        let states = stock_propeller_states(&json!({"variants": variants})).unwrap();
++        assert_eq!(states.len(), 12);
++        assert_eq!(states[0], "facing=north,reversed=false");
++        assert!(states.contains(&"facing=up,reversed=true".to_owned()));
++        variants.remove("facing=down,reversed=true");
++        assert!(stock_propeller_states(&json!({"variants": variants})).is_none());
++    }
++
+     #[test]
+     fn templates_from_blockstate_properties() {
+         let door =
+@@ -1836,4 +1950,40 @@ mod tests {
          assert!(!dir.join("evil.json").exists());
          fs::remove_dir_all(&dir).unwrap();
      }

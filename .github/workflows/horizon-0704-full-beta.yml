@@ -6,7 +6,7 @@ permissions:
   contents: read
 env:
   HORIZON_BASE_SHA: dadcba5bd1b839a942b01b864ef157eb5c7070ca
-  HORIZON_PATCH_SHA256: 9e95ab24f03ba04df82ca356170b83289cc57b95dcc623481a711d1e9139f515
+  HORIZON_PATCH_SHA256: 7a5faac6378acd2ae501e7770de710cb9cee8c4ffb019c77d59bdf45db10d884
   RUSTC_PIN: '1.100.1'
   CARGO_BUILD_JOBS: '2'
   CARGO_INCREMENTAL: '0'
@@ -70,6 +70,7 @@ jobs:
           grep -Eq '^test mobs::gecko::.* \.\.\. ok$' "$evidence/client-unit.log"
           grep -Eq '^test mobs::mowzie_ai::.* \.\.\. ok$' "$evidence/client-unit.log"
           cargo test --locked -p horizon-port-pack --lib >"$evidence/porter-unit.log" 2>&1
+          cargo test --locked -p horizon-mods --lib >"$evidence/mods-unit.log" 2>&1
           cargo test --locked -p horizon-client --bin horizon-client gecko_effects \
             >"$evidence/gecko-control-unit.log" 2>&1
           grep -Eq '^test game::gecko_effects::.* \.\.\. ok$' "$evidence/gecko-control-unit.log"

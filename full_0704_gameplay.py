@@ -19,6 +19,8 @@ from network_mowzie_gameplay import Console, GUEST, loopback_port, scene as netw
 
 REQUIRED = {'create', 'aeronautics', 'mowziesmobs'}
 PROPELLER = 'aeronautics:propeller_bearing'
+STOCK_BLADE = 'aeronautics:andesite_propeller'
+WRENCH = 'create:wrench'
 CREATIVE_TAB_PREFIX = 'creative-tab-mod:'
 DISPLAY_SLOT = 900
 
@@ -155,6 +157,8 @@ def creative_tabs(ctl, wait, evidence, registry, *, screenshot='full-0704-creati
                             samples.append(item)
                     if not samples or any(not item.startswith(namespace + ':') for item in samples):
                         errors[namespace] = 'Empty tab or it displayed items from another namespace'
+                    elif namespace == 'aeronautics' and STOCK_BLADE not in samples:
+                        errors[namespace] = 'The stock andesite propeller is missing from the Aeronautics tab'
                     observations[namespace] = {'label': widgets(frame)[tab].get('label'),
                                                'page': len(prior_pages), 'first_items': samples}
                 except (RuntimeError, ValueError, KeyError) as err:
@@ -179,8 +183,7 @@ def creative_tabs(ctl, wait, evidence, registry, *, screenshot='full-0704-creati
 
 
 def aeronautics_parts(ctl, wait):
-    # The native bearing has a carried block and item. The stock blades and
-    # powered flight have their separate NeoForge Sable fixture.
+    # Preserve the independent bearing placement check.
     pos = (2, 181, 1)
     for command in ('gamemode creative', 'clear @s', 'tp @s 0.5 181 -2.5',
                     f'give @s {PROPELLER} 1'):
@@ -197,9 +200,84 @@ def aeronautics_parts(ctl, wait):
     wait('aeronautics-stock-block-removal', lambda: ctl('block', *pos),
          lambda x: x['block'] == 'minecraft:air')
     ctl('command', 'clear @s')
-    return {'held': result['held'], 'setblock': placement,
-            'observed_block': observed, 'flight': 'requires NeoForge Sable fixture',
-            'stock_blade': 'facing/reversed definition still missing from offline carry'}
+    return {'held': result['held'], 'setblock': placement, 'observed_block': observed}
+
+
+def aeronautics_blade(ctl, wait, pos, *, console=None):
+    x, y, z = pos
+    motor = (x - 2, y, z)
+    shaft = (x - 1, y, z)
+    player = (x + 3.5, y - 1.0, z + 0.5)
+    target = GUEST if console is not None else '@s'
+
+    def coordinates(location):
+        return ' '.join(map(str, location))
+
+    def command(*commands):
+        if console is not None:
+            console.reply(*commands)
+        else:
+            for value in commands:
+                ctl('command', value)
+
+    forward = f'{STOCK_BLADE}[facing=east,reversed=false]'
+    reverse = f'{STOCK_BLADE}[facing=east,reversed=true]'
+    command(
+        f'gamemode creative {target}',
+        f'clear {target}',
+        f'fill {x - 3} {y - 2} {z - 2} {x + 4} {y - 2} {z + 2} minecraft:smooth_stone',
+        f'tp {target} {coordinates(player)}',
+        f'give {target} {STOCK_BLADE} 1',
+        f'give {target} {WRENCH} 1',
+    )
+    wait('aeronautics-blade-player', lambda: ctl('status'),
+         lambda value: value['player']['position'] == list(player))
+    press.expect_inventory(ctl, wait, 'aeronautics-blade-inventory', {STOCK_BLADE: 1, WRENCH: 1})
+    held = ctl('select', STOCK_BLADE)['held']
+    if held['item'] != STOCK_BLADE:
+        raise RuntimeError(f'Expected to hold the stock blade, observed {held}')
+    command(
+        f'setblock {coordinates(motor)} create:creative_motor[facing=east]',
+        f'setblock {coordinates(shaft)} minecraft:smooth_stone',
+        f'setblock {coordinates(pos)} minecraft:air',
+    )
+
+    def expect_blade(label, state, rpm):
+        return wait(label, lambda: ctl('block', *pos),
+                    lambda block: block['state'] == state and block.get('kinetic_rpm') == rpm)
+
+    wait('aeronautics-blade-support', lambda: ctl('block', *shaft),
+         lambda block: block['block'] == 'minecraft:smooth_stone')
+    placement = ctl('interact', *shaft, 'east')
+    idle = expect_blade('aeronautics-blade-detached', forward, 0)
+    press.expect_drive(ctl, wait, 'aeronautics-blade-motor', motor, press.MOTOR_RPM)
+    command(f'setblock {coordinates(shaft)} create:shaft[axis=x]')
+    powered = expect_blade('aeronautics-blade-powered', forward, press.MOTOR_RPM)
+
+    # The stock wrench action is gated on the forward half of the blade.
+    # An explicit East-face hit works with the drive attached to the West.
+    ctl('select', WRENCH)
+    click = ctl('interact', *pos, 'east')
+    reversed_powered = expect_blade('aeronautics-blade-reversed', reverse, press.MOTOR_RPM)
+    server_confirmed = None
+    if console is not None:
+        marker = 'CI_0704_BLADE_REVERSED'
+        reply = console.reply(f'execute if block {coordinates(pos)} {reverse} run say {marker}')
+        server_confirmed = re.search(rf'\b{marker}\s*$', reply, re.MULTILINE) is not None
+        if not server_confirmed:
+            raise RuntimeError('The dedicated server did not observe the reversed blade state')
+
+    command(f'setblock {coordinates(shaft)} minecraft:air')
+    stopped = expect_blade('aeronautics-blade-stopped', reverse, 0)
+    press.expect_drive(ctl, wait, 'aeronautics-blade-motor-running', motor, press.MOTOR_RPM)
+    command(f'setblock {coordinates(pos)} minecraft:air',
+            f'setblock {coordinates(motor)} minecraft:air',
+            f'clear {target}')
+    return {
+        'held': held, 'placement': placement, 'idle': idle, 'powered': powered, 'wrench_click': click,
+        'reversed_powered': reversed_powered, 'server_confirmed': server_confirmed,
+        'disconnected_after_reverse': stopped, 'airborne_physics': 'not exercised',
+    }
 
 
 def environment(home):
@@ -272,6 +350,7 @@ def integrated(ctl, wait, home, evidence, log, profile, results):
         results.check('creative_ui', lambda: creative_tabs(ctl, wait, evidence, registry),
                       passed=lambda x: not x['unseen_placeable_namespaces'] and not x['tab_errors'])
     results.check('aeronautics_stock_parts', lambda: aeronautics_parts(ctl, wait))
+    results.check('aeronautics_stock_blade', lambda: aeronautics_blade(ctl, wait, (8, 183, 0)))
 
     def drive_and_press():
         ctl('command', 'gamemode creative')
@@ -395,8 +474,11 @@ def dedicated(args, fixture, require_runner, profile):
                                     ctl, wait, args.evidence, registry, screenshot='full-0704-dedicated-creative.png'),
                                     passed=lambda x: not x['unseen_placeable_namespaces'] and not x['tab_errors'])
 
+                            x, _, z = (int(v // 1) for v in start['player']['position'])
+                            results.check('guest_authoritative_aeronautics_stock_blade', lambda: aeronautics_blade(
+                                ctl, wait, (x + 8, 183, z), console=console))
+
                             def encounter():
-                                x, _, z = (int(v // 1) for v in start['player']['position'])
                                 player_at = (x + 0.5, mowzie.Y, z + 0.5)
                                 console.reply(
                                     'gamerule spawn_mobs false',

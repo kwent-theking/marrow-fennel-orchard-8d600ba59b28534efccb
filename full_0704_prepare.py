@@ -36,7 +36,7 @@ PRIVATE = {
 AERO_BUNDLE = "create-aeronautics-bundled-1.21.1-1.3.2.jar"
 PRIORITY = {
     "create": ("creative_motor", "shaft", "mechanical_press", "depot", "water_wheel"),
-    "aeronautics": ("airship_assembler", "gas_thruster", "gyroscopic_bearing"),
+    "aeronautics": ("andesite_propeller", "airship_assembler", "gas_thruster", "gyroscopic_bearing"),
     "simulated": ("bearing", "redstone_resistor"),
     "ars_nouveau": ("scribes_table", "imbuement_chamber", "enchanters_gauntlet"),
     "mowziesmobs": ("earthrend_gauntlet", "sculptor_staff", "umvuthana_mask_bliss"),
@@ -222,6 +222,9 @@ def prepare(horizon, home, evidence):
         "required": package_rows(work, selected, source, witnesses, home) + [PRIVATE],
         "public_coverage": {"installed": 71, "expected_in_ci": 70, "private_omissions": 1},
     }
+    # Include only the generated declaration in the existing encrypted evidence.
+    blade = home / "horizon-mods/aeronautics/data/aeronautics/horizon/block/andesite_propeller.json"
+    shutil.copyfile(blade, evidence / "full-0704-andesite-propeller.json")
     data = json.dumps(receipt, indent=2) + "\n"
     (home / "full-0704-roster.json").write_text(data, encoding="utf-8")
     (evidence / "full-0704-roster.json").write_text(data, encoding="utf-8")
