@@ -342,7 +342,7 @@ index 589e75f..c537394 100644
      };
      (id, data.filter(|_| op).cloned())
 diff --git a/crates/horizon-client/src/content_identity.rs b/crates/horizon-client/src/content_identity.rs
-index 9ba4ff8..f7406b3 100644
+index 9ba4ff8..fc61732 100644
 --- a/crates/horizon-client/src/content_identity.rs
 +++ b/crates/horizon-client/src/content_identity.rs
 @@ -1,4 +1,5 @@
@@ -352,9 +352,11 @@ index 9ba4ff8..f7406b3 100644
  use sha2::{Digest, Sha256};
  use std::{
      collections::HashMap,
-@@ -8,22 +9,68 @@ use std::{
+@@ -7,23 +8,81 @@ use std::{
+ };
  
  pub const CHANNEL: &str = "horizon:block_registry";
++pub const ITEM_CHANNEL: &str = "horizon:item_registry";
  pub const MARKER: &str = "horizon-content-blocks";
 +pub const ENTITY_MARKER: &str = "horizon-content-entities";
 +pub const BLOCK_ENTITY_MARKER: &str = "horizon-content-block-entities";
@@ -363,6 +365,17 @@ index 9ba4ff8..f7406b3 100644
 +    "Content registry mismatch: install the same content mods as the server.";
  
 -/// Hash the network order and each state's name and properties, not its gameplay facts.
++/// Fixed item names and their wire IDs, in registry order.
++pub fn item_identity(builtin: &Builtin) -> Option<[u8; 32]> {
++    let items = builtin.get("minecraft:item")?;
++    let mut hash = Sha256::new();
++    for name in &items.names {
++        hash.update((name.len() as u64).to_le_bytes());
++        hash.update(name.as_bytes());
++    }
++    Some(hash.finalize().into())
++}
++
 +static IDENTITIES: OnceLock<Mutex<HashMap<PathBuf, [u8; 32]>>> = OnceLock::new();
 +
 +pub(crate) fn invalidate(root: &Path) {
@@ -425,13 +438,29 @@ index 9ba4ff8..f7406b3 100644
  fn hash_facts(bytes: &[u8]) -> Result<[u8; 32], String> {
      let facts: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
      let states = facts
-@@ -45,7 +92,108 @@ fn hash_facts(bytes: &[u8]) -> Result<[u8; 32], String> {
+@@ -45,7 +104,124 @@ fn hash_facts(bytes: &[u8]) -> Result<[u8; 32], String> {
  
  #[cfg(test)]
  mod tests {
 -    use super::hash_facts;
 +    use super::{BLOCK_ENTITY_MARKER, ENTITY_MARKER, hash_facts, identity, invalidate};
 +    use std::fs;
++
++    #[test]
++    fn the_item_identity_changes_when_two_wire_ids_are_swapped() {
++        use horizon_protocol::registry::{Builtin, Ids};
++
++        let table = |names: [&str; 3]| {
++            Builtin {
++                registries: [("minecraft:item".to_owned(),
++                    Ids::from_names(names.map(str::to_owned).into()))].into(),
++            }
++        };
++        let original = table(["minecraft:air", "port:one", "port:two"]);
++        let variant = table(["minecraft:air", "port:two", "port:one"]);
++        assert_eq!(super::item_identity(&Builtin::default()), None);
++        assert_ne!(super::item_identity(&original), super::item_identity(&variant));
++    }
 +
 +    #[test]
 +    fn entity_protocol_id_changes_the_content_identity() {
@@ -6474,7 +6503,7 @@ index 18af808..bd4177e 100644
          } else if let Some(b) = self.boats.iter().find(|b| b.id == id) {
              b.entity_type()
 diff --git a/crates/horizon-client/src/game/remote.rs b/crates/horizon-client/src/game/remote.rs
-index c996b59..b57548d 100644
+index c996b59..fadf7a2 100644
 --- a/crates/horizon-client/src/game/remote.rs
 +++ b/crates/horizon-client/src/game/remote.rs
 @@ -6,6 +6,7 @@
@@ -6494,7 +6523,15 @@ index c996b59..b57548d 100644
      motion::{MotionWorld, PlayerMotion},
      net::{Event, Session},
      save::SaveDir,
-@@ -176,6 +177,7 @@ pub(super) struct Remote {
+@@ -150,6 +151,7 @@ pub(super) struct Remote {
+     pub brand: String,
+     /// The server announced it runs mods' quiet commands.
+     pub quiet_commands: bool,
++    native_items: bool,
+     /// Content block definitions the server pushed on `horizon:modsync`
+     /// (ModSync phase 1): how many arrived. Phase 1 does not apply them.
+     pub modsync_blocks: usize,
+@@ -176,6 +178,7 @@ pub(super) struct Remote {
      temperature: Option<horizon_client::homeostatic::Temperature>,
      pub(super) sable_dimension: Option<String>,
      pub(super) wheel_enabled: bool,
@@ -6502,7 +6539,7 @@ index c996b59..b57548d 100644
      wheel: steering_wheel::Input,
      wheel_server: Option<([i32; 3], bool)>,
      deck_rider: horizon_client::sublevel::DeckRider,
-@@ -373,6 +375,54 @@ fn generic_menu_rows(slots: usize) -> usize {
+@@ -373,6 +376,54 @@ fn generic_menu_rows(slots: usize) -> usize {
      slots.div_ceil(9)
  }
  
@@ -6557,7 +6594,7 @@ index c996b59..b57548d 100644
  fn face_direction(face: [i32; 3]) -> u8 {
      match face {
          [0, -1, 0] => 0,
-@@ -647,6 +697,8 @@ impl Game<'_> {
+@@ -647,6 +698,8 @@ impl Game<'_> {
          self.apply_settings();
          self.clear_waypoints();
          self.boss_overlay.reset();
@@ -6566,7 +6603,15 @@ index c996b59..b57548d 100644
          self.remote = Some(Remote {
              waystones: Default::default(),
              menu_registries: Default::default(),
-@@ -682,6 +734,7 @@ impl Game<'_> {
+@@ -660,6 +713,7 @@ impl Game<'_> {
+             session,
+             brand: "unknown".into(),
+             quiet_commands: false,
++            native_items: false,
+             modsync_blocks: 0,
+             builtin: Arc::new(builtin),
+             lang,
+@@ -682,6 +736,7 @@ impl Game<'_> {
              temperature: None,
              sable_dimension: None,
              wheel_enabled: false,
@@ -6574,7 +6619,7 @@ index c996b59..b57548d 100644
              wheel: Default::default(),
              wheel_server: None,
              deck_rider: Default::default(),
-@@ -788,6 +841,8 @@ impl Game<'_> {
+@@ -788,6 +843,8 @@ impl Game<'_> {
          if let Some(mut r) = self.remote.take() {
              r.session.disconnect();
          }
@@ -6583,7 +6628,19 @@ index c996b59..b57548d 100644
          self.gui.atlas.object_skins.clear();
          self.server_packs_disconnect();
          self.code_of_conduct = None;
-@@ -1269,6 +1324,11 @@ impl Game<'_> {
+@@ -1257,6 +1314,11 @@ impl Game<'_> {
+                         remote.quiet_commands = true;
+                     }
+                 }
++                Event::NativeItems(matches) => {
++                    if let Some(remote) = &mut self.remote {
++                        remote.native_items = matches;
++                    }
++                }
+                 // ModSync phase 1: the count is kept on the remote for the
+                 // UI and diagnostics; the definitions are not applied yet.
+                 Event::ModSync(count) => {
+@@ -1269,6 +1331,11 @@ impl Game<'_> {
                          r.wheel_enabled = enabled;
                      }
                  }
@@ -6595,21 +6652,23 @@ index c996b59..b57548d 100644
                  Event::SableNegotiated => {
                      if let Some(remote) = &mut self.remote {
                          remote.sublevels.enable();
-@@ -1456,6 +1516,7 @@ impl Game<'_> {
+@@ -1456,6 +1523,8 @@ impl Game<'_> {
              })
              .unwrap_or_default();
          let registry = self.pack.assets.registry;
 +        let mut creative_items = None;
++        let mut local_creative = self.integrated.is_some();
          if let Some(r) = self.remote.as_mut() {
              let modded_767 =
                  r.session.probed.lock().unwrap().as_ref().map(|&(p, _)| p) == Some(767);
-@@ -1467,12 +1528,22 @@ impl Game<'_> {
+@@ -1467,12 +1536,23 @@ impl Game<'_> {
              if modded_767 {
                  if let Some(builtin) = super::server_states::builtin(&r.builtin) {
                      r.builtin = Arc::new(builtin);
 +                    creative_items = r.builtin.get("minecraft:item");
                  }
-+            } else if self.integrated.is_some() {
++            } else if local_creative || r.native_items {
++                local_creative = true;
 +                creative_items = r.builtin.get("minecraft:item");
              }
              let bits = ceil_log2(biomes.len());
@@ -6617,7 +6676,7 @@ index c996b59..b57548d 100644
              r.registries = registries;
          }
 +        let names = creative_items.into_iter().flat_map(|ids| &ids.names);
-+        if self.integrated.is_some() {
++        if local_creative {
 +            self.creative_screen
 +                .set_mod_items(creative_items::local(names, &self.res));
 +        } else {
@@ -6626,7 +6685,7 @@ index c996b59..b57548d 100644
      }
      /// Switch to a (possibly new) dimension: a fresh client level.
      fn enter_remote_dimension(&mut self, spawn: &play::SpawnInfo, keep_world: bool) {
-@@ -2020,22 +2091,44 @@ impl Game<'_> {
+@@ -2020,22 +2100,44 @@ impl Game<'_> {
          }
          Some(t)
      }
@@ -6679,7 +6738,7 @@ index c996b59..b57548d 100644
          };
          let mob_type = mob_type.or_else(|| self.stand_in_mob_type(kind));
          if kind == "minecraft:ender_dragon" {
-@@ -2057,6 +2150,7 @@ impl Game<'_> {
+@@ -2057,6 +2159,7 @@ impl Game<'_> {
              });
          }
          if let Some(t) = mob_type {
@@ -6687,7 +6746,7 @@ index c996b59..b57548d 100644
              let mut mob = Mob::new(id as u32, t, at, head);
              super::remote_mob_data::client_defaults(&mut mob);
              (mob.yaw, mob.previous_yaw) = (yaw, yaw);
-@@ -2284,6 +2378,7 @@ impl Game<'_> {
+@@ -2284,6 +2387,7 @@ impl Game<'_> {
          self.turn_remote_projectile(id, rotation);
      }
      fn remove_entity(&mut self, id: i32) {
@@ -6695,7 +6754,7 @@ index c996b59..b57548d 100644
          // Entity.setRemoved detaches every passenger, even when no empty
          // SetPassengers packet preceded the vehicle's removal. Otherwise
          // mobs and other players keep their passenger pose after it is gone.
-@@ -2318,7 +2413,7 @@ impl Game<'_> {
+@@ -2318,7 +2422,7 @@ impl Game<'_> {
          }
      }
      /// Map a menu slot to Horizon's inventory screen slot ids.
@@ -6704,7 +6763,7 @@ index c996b59..b57548d 100644
          let s = usize::try_from(slot).ok()?;
          // A container of `n` slots, then the inventory and the hotbar.
          let slots = |n: usize| -> Option<usize> {
-@@ -2761,6 +2856,29 @@ impl Game<'_> {
+@@ -2761,6 +2865,29 @@ impl Game<'_> {
                      Err(err) => log::debug!("NeoForge menu data payload: {err}"),
                  }
              }
@@ -6734,7 +6793,7 @@ index c996b59..b57548d 100644
              C::CustomPayload(p) if horizon_client::net::is_mod_menu_channel(&p.channel) => {
                  self.mod_menu_payload(&p.channel, &p.data);
              }
-@@ -3052,25 +3170,42 @@ impl Game<'_> {
+@@ -3052,25 +3179,42 @@ impl Game<'_> {
              }
              C::SetEntityData(p) => {
                  if let Some(remote) = self.remote.as_mut()
@@ -6789,7 +6848,7 @@ index c996b59..b57548d 100644
                      }
                  }
                  self.sync_transporter_context();
-@@ -3762,11 +3897,11 @@ impl Game<'_> {
+@@ -3762,11 +3906,11 @@ impl Game<'_> {
                  }
              }
              C::ContainerSetContent(p) => {
@@ -6803,7 +6862,7 @@ index c996b59..b57548d 100644
                  if let Some(r) = self.remote.as_mut() {
                      if p.container == 0 {
                          r.inventory_state_id = p.state;
-@@ -3815,7 +3950,7 @@ impl Game<'_> {
+@@ -3815,7 +3959,7 @@ impl Game<'_> {
              }
              C::ContainerSetSlot(p) => {
                  let active = self.remote_menu_id();
@@ -6812,7 +6871,7 @@ index c996b59..b57548d 100644
                      return Ok(());
                  }
                  if let Some(r) = self.remote.as_mut() {
-@@ -6600,6 +6735,35 @@ impl Game<'_> {
+@@ -6600,6 +6744,35 @@ impl Game<'_> {
          if self.keys.contains(&KeyCode::ShiftLeft) && hands_full {
              return (InteractionResult::Pass, DryUse::default());
          }
@@ -6848,7 +6907,7 @@ index c996b59..b57548d 100644
          if self.jukebox_takes(hit.pos, held) {
              return (InteractionResult::Success, DryUse::default());
          }
-@@ -7636,6 +7800,7 @@ impl Game<'_> {
+@@ -7636,6 +7809,7 @@ impl Game<'_> {
          self.remote_close_local();
      }
      fn remote_close_local(&mut self) {
@@ -6856,7 +6915,7 @@ index c996b59..b57548d 100644
          self.recipe_ui.reset_screen();
          if let Some(r) = self.remote.as_mut() {
              r.menu = None;
-@@ -7732,6 +7897,9 @@ impl Game<'_> {
+@@ -7732,6 +7906,9 @@ impl Game<'_> {
      }
  
      fn remote_open_screen(&mut self, p: play::OpenScreen, extra: &[u8]) {
@@ -6866,7 +6925,7 @@ index c996b59..b57548d 100644
          // A new RecipeBookComponent owns fresh ghost slots and an overlay,
          // even when the server replaces a menu without a close packet.
          self.recipe_ui.reset_screen();
-@@ -7807,53 +7975,22 @@ impl Game<'_> {
+@@ -7807,53 +7984,22 @@ impl Game<'_> {
              self.remote_open_merchant(p.container, title);
              return;
          }
@@ -6932,7 +6991,7 @@ index c996b59..b57548d 100644
              r.menu_title = Some(title);
          }
          self.craft_size = if menu == "minecraft:crafting" { 3 } else { 2 };
-@@ -8403,6 +8540,12 @@ type DryUse = (DryChanges, Vec<DrySound>);
+@@ -8403,6 +8549,12 @@ type DryUse = (DryChanges, Vec<DrySound>);
  /// Where `BlockItem.place` on the dry level placed, and the blocks it set.
  type DryPlace = (horizon_core::position::BlockPos, DryChanges);
  
@@ -6945,7 +7004,7 @@ index c996b59..b57548d 100644
  /// The blocks a guest's hand flips that its use predicts (and hears at once): a wooden or
  /// copper door, trapdoor or fence gate, a lever or a button. An iron door or trapdoor has
  /// no hand use.
-@@ -8867,13 +9010,32 @@ fn stand_in_mob(kind: &str) -> Option<&'static str> {
+@@ -8867,13 +9019,32 @@ fn stand_in_mob(kind: &str) -> Option<&'static str> {
  #[cfg(test)]
  mod tests {
      use super::{
@@ -6981,7 +7040,7 @@ index c996b59..b57548d 100644
      #[test]
      fn mob_interpolation_without_a_handler_leaves_no_result() {
          let mut out = MobInterpolationInput {
-@@ -9413,6 +9575,26 @@ mod tests {
+@@ -9413,6 +9584,26 @@ mod tests {
          assert_eq!(Game::menu_slot("inventory", 46), None);
      }
  
@@ -11531,7 +11590,7 @@ index c290cc0..328cfa5 100644
          );
      }
 diff --git a/crates/horizon-client/src/lan/conn.rs b/crates/horizon-client/src/lan/conn.rs
-index 3804665..6339137 100644
+index 3804665..afada9c 100644
 --- a/crates/horizon-client/src/lan/conn.rs
 +++ b/crates/horizon-client/src/lan/conn.rs
 @@ -857,7 +857,25 @@ fn login_and_configure(
@@ -11561,6 +11620,24 @@ index 3804665..6339137 100644
          && let Some(hash) = sync.content_identity
      {
          send(
+@@ -895,6 +913,17 @@ fn login_and_configure(
+             return Ok(None);
+         }
+     }
++    if brand == "horizon"
++        && let Some(hash) = crate::content_identity::item_identity(&sync.builtin)
++    {
++        send(
++            c,
++            cfg::Clientbound::CustomPayload(cfg::CustomPayload {
++                channel: crate::content_identity::ITEM_CHANNEL.into(),
++                data: hash.to_vec(),
++            }),
++        )?;
++    }
+     for packet in sync.registry_packets(known_pack) {
+         send(c, cfg::Clientbound::RegistryData(packet))?;
+     }
 diff --git a/crates/horizon-client/src/lan/hub.rs b/crates/horizon-client/src/lan/hub.rs
 index 26164a8..9dd8e15 100644
 --- a/crates/horizon-client/src/lan/hub.rs
@@ -19108,7 +19185,7 @@ index 504f2c1..d8d22a9 100644
  fn declared_non_cube_and_cutout_blocks_do_not_occlude_neighbors() {
      let scratch = std::env::temp_dir().join(format!(
 diff --git a/crates/horizon-client/src/net.rs b/crates/horizon-client/src/net.rs
-index 74e6f55..3e11cbb 100644
+index 74e6f55..2fc3c9e 100644
 --- a/crates/horizon-client/src/net.rs
 +++ b/crates/horizon-client/src/net.rs
 @@ -6,6 +6,7 @@
@@ -19119,7 +19196,16 @@ index 74e6f55..3e11cbb 100644
  pub mod probe;
  
  use crate::auth::AuthSession;
-@@ -162,6 +163,7 @@ pub enum Event {
+@@ -122,6 +123,8 @@ pub enum Event {
+     Brand(String),
+     /// The server runs mods' quiet commands (`horizon_protocol::quiet`).
+     QuietCommands,
++    /// The native Horizon server and prepared local item tables have matching wire IDs.
++    NativeItems(bool),
+     /// Configuration finished: the play state begins with these registries.
+     Joined {
+         registries: Arc<Dynamic>,
+@@ -162,6 +165,7 @@ pub enum Event {
      /// NeoForge advertised Sable's clientbound play channels.
      SableNegotiated,
      SteeringWheelSupport(bool),
@@ -19127,7 +19213,7 @@ index 74e6f55..3e11cbb 100644
      HomeostaticTemperature(crate::homeostatic::Temperature),
      Sable(Box<crate::sable::Packet>),
      SableEntity(Box<play::Clientbound>, bool),
-@@ -821,7 +823,7 @@ fn run(
+@@ -821,7 +825,7 @@ fn run(
      .map_err(e)?;
      let (mut reader, writer) = c.split();
      *shared_writer.lock().unwrap() = Some(NetworkWriter::start(writer)?);
@@ -19136,7 +19222,7 @@ index 74e6f55..3e11cbb 100644
          &mut reader,
          shared_writer,
          configuring,
-@@ -862,6 +864,7 @@ fn run(
+@@ -862,6 +866,7 @@ fn run(
          cookies,
          resources,
          probed_protocol,
@@ -19144,7 +19230,7 @@ index 74e6f55..3e11cbb 100644
          probe,
      )
  }
-@@ -875,6 +878,7 @@ fn receive_play(
+@@ -875,6 +880,7 @@ fn receive_play(
      cookies: &Cookies,
      resources: &Path,
      probed_protocol: Option<i32>,
@@ -19152,7 +19238,7 @@ index 74e6f55..3e11cbb 100644
      probe: Option<&Mutex<probe::Summary>>,
  ) -> Result<String, String> {
      let mut register_sent = false;
-@@ -959,7 +963,11 @@ fn receive_play(
+@@ -959,7 +965,11 @@ fn receive_play(
          // A move here can precede the local player's first ClientTickEnd and get it kicked.
          if !register_sent && !reader.is_memory() {
              register_sent = true;
@@ -19165,7 +19251,7 @@ index 74e6f55..3e11cbb 100644
              let body = play::Serverbound::CustomPayload(cfg::CustomPayload {
                  channel: "minecraft:register".into(),
                  data: channels.into_bytes(),
-@@ -979,17 +987,17 @@ fn receive_play(
+@@ -979,17 +989,17 @@ fn receive_play(
              /// игрока. Шлём абсолютную позицию спавна из логина, чтобы
              /// сервер начал размещение игрока (точную точку затем поправит
              /// SetDefaultSpawnPosition / настоящий телепорт).
@@ -19194,7 +19280,7 @@ index 74e6f55..3e11cbb 100644
              }
          }
          match packet {
-@@ -1045,7 +1053,7 @@ fn receive_play(
+@@ -1045,7 +1055,7 @@ fn receive_play(
                  if probed_protocol == Some(767) {
                      horizon_protocol::translation::deactivate();
                  }
@@ -19203,7 +19289,7 @@ index 74e6f55..3e11cbb 100644
                      reader,
                      shared_writer,
                      configuring,
-@@ -1225,7 +1233,8 @@ fn receive_play(
+@@ -1225,7 +1235,8 @@ fn receive_play(
                          | ADVANCED_OPEN_SCREEN_CHANNEL
                          | ADVANCED_CONTAINER_DATA_CHANNEL
                          | CONTRAPTION_STALL_CHANNEL
@@ -19213,7 +19299,7 @@ index 74e6f55..3e11cbb 100644
                      || (p.channel == CBC_ANIMATE_CHANNEL
                          && matches!(
                              p.data.first(),
-@@ -1347,10 +1356,12 @@ fn configure(
+@@ -1347,10 +1358,13 @@ fn configure(
      resources: &Path,
      probed: Option<i32>,
      probe: Option<&Mutex<probe::Summary>>,
@@ -19221,13 +19307,29 @@ index 74e6f55..3e11cbb 100644
 +) -> Result<(Dynamic, bool), String> {
      let mut registries = Dynamic::default();
 +    let mut horizon_peer = false;
++    let mut native_items = false;
      let mut sable_negotiated = false;
      let mut wheel_channel = false;
 +    let (mut jei_request, mut jei_response) = (false, false);
      let mut empty_neoforge_query = false;
      let reply = |p: cfg::Serverbound| -> Result<(), String> {
          let mut body = p.encode();
-@@ -1478,6 +1489,10 @@ fn configure(
+@@ -1408,6 +1422,14 @@ fn configure(
+                     data: hash.to_vec(),
+                 }))?;
+             }
++            cfg::Clientbound::CustomPayload(p)
++                if p.channel == crate::content_identity::ITEM_CHANNEL =>
++            {
++                native_items = horizon_protocol::registry::Builtin::find(resources)
++                    .and_then(|path| horizon_protocol::registry::Builtin::load(&path).ok())
++                    .and_then(|table| crate::content_identity::item_identity(&table))
++                    .is_some_and(|expected| p.data.as_slice() == expected.as_slice());
++            }
+             // ModSync: content blocks pushed by a Horizon-aware server. One-way
+             // (no reply); a malformed payload is a status message, not a
+             // disconnect — the server may keep sending configuration packets.
+@@ -1478,6 +1500,10 @@ fn configure(
                              let _ = buf_ext::read_varint_at(q, &mut pos);
                          }
                          wheel_channel |= q.get(pos).is_some() && id == STEERING_WHEEL_CHANNEL;
@@ -19238,7 +19340,7 @@ index 74e6f55..3e11cbb 100644
                          if q.get(pos).is_some()
                              && version == "1"
                              && crate::sable::is_clientbound(&id)
-@@ -1642,6 +1657,11 @@ fn configure(
+@@ -1642,6 +1668,11 @@ fn configure(
                      p.data.len(),
                      &p.data[..p.data.len().min(32)]
                  );
@@ -19250,7 +19352,7 @@ index 74e6f55..3e11cbb 100644
                  receive_brand(&p, send);
              }
              cfg::Clientbound::Ping(p) => reply(cfg::Serverbound::Pong(p))?,
-@@ -1710,6 +1730,9 @@ fn configure(
+@@ -1710,6 +1741,9 @@ fn configure(
                  }
                  configuring.store(false, Ordering::Relaxed);
                  if probed == Some(767) {
@@ -19260,16 +19362,17 @@ index 74e6f55..3e11cbb 100644
                      let _ = send.send(Event::SteeringWheelSupport(steering_wheel_transport(
                          wheel_channel,
                          empty_neoforge_query,
-@@ -1718,7 +1741,7 @@ fn configure(
+@@ -1718,7 +1752,8 @@ fn configure(
                  if sable_negotiated {
                      let _ = send.send(Event::SableNegotiated);
                  }
 -                return Ok(registries);
++                let _ = send.send(Event::NativeItems(horizon_peer && native_items));
 +                return Ok((registries, horizon_peer));
              }
              _ => {}
          }
-@@ -1731,6 +1754,10 @@ fn steering_wheel_transport(advertised: bool, empty_neoforge_query: bool) -> boo
+@@ -1731,6 +1766,10 @@ fn steering_wheel_transport(advertised: bool, empty_neoforge_query: bool) -> boo
      advertised || empty_neoforge_query
  }
  
@@ -19280,7 +19383,7 @@ index 74e6f55..3e11cbb 100644
  fn receive_brand(payload: &cfg::CustomPayload, send: &dyn EventSender) {
      if payload.channel == "minecraft:brand"
          && let Ok(brand) = horizon_protocol::buf::Reader::new(&payload.data).string(32767)
-@@ -1821,18 +1848,15 @@ fn probe_server_version(address: &str) -> Option<(i32, String)> {
+@@ -1821,18 +1860,15 @@ fn probe_server_version(address: &str) -> Option<(i32, String)> {
      // при неудачной пробе сервер кикает "Incompatible client". Три попытки,
      // затем последний известный ответ этого сервера.
      let file = std::path::Path::new(PROBED_VERSIONS);
@@ -19302,7 +19405,7 @@ index 74e6f55..3e11cbb 100644
          }
      }
      let remembered = std::fs::read_to_string(file)
-@@ -2044,6 +2068,15 @@ mod tests {
+@@ -2044,6 +2080,15 @@ mod tests {
              )
          });
          let mut server = Connection::local(server);
@@ -19318,7 +19421,7 @@ index 74e6f55..3e11cbb 100644
          server
              .send(
                  &cfg::Clientbound::CustomPayload(cfg::CustomPayload {
-@@ -2077,7 +2110,8 @@ mod tests {
+@@ -2077,7 +2122,8 @@ mod tests {
              cfg::Serverbound::decode(id, &body).unwrap(),
              cfg::Serverbound::FinishConfiguration(Empty)
          );
@@ -19328,7 +19431,7 @@ index 74e6f55..3e11cbb 100644
          std::fs::remove_dir_all(
              std::env::temp_dir().join(format!("horizon-content-identity-{}", std::process::id())),
          )
-@@ -2301,6 +2335,7 @@ mod tests {
+@@ -2301,6 +2347,7 @@ mod tests {
                  &Cookies::default(),
                  Path::new("."),
                  None,
@@ -19336,7 +19439,7 @@ index 74e6f55..3e11cbb 100644
                  None,
              )
          });
-@@ -2373,6 +2408,7 @@ mod tests {
+@@ -2373,6 +2420,7 @@ mod tests {
                  &Cookies::default(),
                  Path::new("."),
                  None,
@@ -19344,7 +19447,7 @@ index 74e6f55..3e11cbb 100644
                  None,
              )
          });
-@@ -2422,6 +2458,7 @@ mod tests {
+@@ -2422,6 +2470,7 @@ mod tests {
                  &thread_cookies,
                  Path::new("."),
                  None,
