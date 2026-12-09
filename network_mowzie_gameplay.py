@@ -267,7 +267,9 @@ def held_geometry(ctl, wait, console, evidence, log, items):
     models = {}
     for namespace, item, posed in items:
         offset = log.stat().st_size
-        console.reply(f'item replace entity {GUEST} weapon.mainhand with {namespace}:{item}')
+        item_id = f'{namespace}:{item}'
+        console.reply(f'clear {GUEST}', f'give {GUEST} {item_id} 1')
+        wait(f'{item}-received-and-selected', lambda: ctl('select', item_id), bool, 15)
 
         def trace():
             with log.open('rb') as stream:
