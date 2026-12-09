@@ -1,5 +1,5 @@
 diff --git a/crates/horizon-client-render/src/hud.rs b/crates/horizon-client-render/src/hud.rs
-index 9a7b135..0069155 100644
+index 9a7b135..cd751f9 100644
 --- a/crates/horizon-client-render/src/hud.rs
 +++ b/crates/horizon-client-render/src/hud.rs
 @@ -243,6 +243,16 @@ const MOD_ENTITY_TEXEL_BUDGET: u64 = 16 * 1024 * 1024;
@@ -19,17 +19,26 @@ index 9a7b135..0069155 100644
  /// The dumped textures under `dir` within the limits, but not vanilla's own
  /// (the atlas has them) nor those the content root already gave `files`.
  fn dumped_entity_textures(dir: &Path, assets: &Path, files: &mut Vec<PathBuf>) {
-@@ -824,6 +834,7 @@ impl HudAtlas {
+@@ -824,8 +834,9 @@ impl HudAtlas {
                  .map(|dir| dir.to_string_lossy().into_owned()),
              dumped_tree,
              max_mod_side,
 +            JEI_TEXTURES.get(),
          ))?;
-         horizon_world::resource_cache::Cache::for_tree(root, "hud-atlas-v4", &identity)
+-        horizon_world::resource_cache::Cache::for_tree(root, "hud-atlas-v4", &identity)
++        horizon_world::resource_cache::Cache::for_tree(root, "hud-atlas-v6", &identity)
      }
-@@ -864,6 +875,11 @@ impl HudAtlas {
+ 
+     fn downscale_rect(pixels: &[u8], w: u32, h: u32, nw: u32, nh: u32) -> Vec<u8> {
+@@ -863,7 +874,17 @@ impl HudAtlas {
+             files.extend(
                  [
                      "farmersdelight/textures/gui/cooking_pot.png",
++                    "mowziesmobs/textures/item/earthrend_gauntlet.png",
++                    "mowziesmobs/textures/item/sculptor_staff.png",
++                    "ars_nouveau/textures/item/enchanters_gauntlet.png",
++                    "ars_nouveau/textures/block/imbuement_chamber.png",
++                    "ars_nouveau/textures/block/scribes_table.png",
                      "farmersdelight/textures/item/empty_container_slot_bowl.png",
 +                    "industrialforegoing/textures/gui/jei.png",
 +                    "create/textures/gui/jei/widgets.png",
@@ -39,7 +48,7 @@ index 9a7b135..0069155 100644
                      "ae2/textures/guis/terminal.png",
                      "ae2/textures/guis/states.png",
                      "ae2/textures/guis/drive.png",
-@@ -891,6 +907,20 @@ impl HudAtlas {
+@@ -891,6 +912,20 @@ impl HudAtlas {
                  .filter(|path| content_view::is_file(path)),
              );
          }
@@ -60,7 +69,7 @@ index 9a7b135..0069155 100644
          if full && let Ok(namespaces) = content_view::read_dir(&assets) {
              files.extend(mod_fluid_texture_files(&namespaces));
              for ns in namespaces {
-@@ -1708,6 +1738,66 @@ impl HudBatch {
+@@ -1708,6 +1743,66 @@ impl HudBatch {
              );
          }
      }
@@ -127,7 +136,7 @@ index 9a7b135..0069155 100644
      /// `blit` of the top-left `w x h` texels of a `tw x th` texture.
      pub fn sprite_region(
          &mut self,
-@@ -2374,6 +2464,7 @@ impl HudRenderer {
+@@ -2374,6 +2469,7 @@ impl HudRenderer {
          let Some(texture) = &self.atlas_texture else {
              return;
          };
@@ -135,7 +144,7 @@ index 9a7b135..0069155 100644
          for (rect, animation, previous) in &mut self.sprite_animations {
              // `SpriteContents.AnimationState`: the frame from the mcmeta's
              // list, blended into the next one by the sub-frame's thousandths
-@@ -2577,6 +2668,26 @@ impl HudRenderer {
+@@ -2577,6 +2673,26 @@ impl HudRenderer {
      }
  }
  
@@ -162,7 +171,7 @@ index 9a7b135..0069155 100644
  #[cfg(test)]
  mod tests {
      use super::*;
-@@ -3468,4 +3579,39 @@ mod tests {
+@@ -3468,4 +3584,39 @@ mod tests {
  
          let _ = fs::remove_dir_all(&temp);
      }
@@ -202,6 +211,25 @@ index 9a7b135..0069155 100644
 +        );
 +    }
  }
+diff --git a/crates/horizon-client-render/src/mesher.rs b/crates/horizon-client-render/src/mesher.rs
+index 11849f8..30c1bb6 100644
+--- a/crates/horizon-client-render/src/mesher.rs
++++ b/crates/horizon-client-render/src/mesher.rs
+@@ -463,7 +463,13 @@ enum TerrainModel {
+ 
+ impl TerrainModel {
+     fn for_state(name: &str, shape: RenderShape, visible: Option<&str>) -> Self {
+-        if shape != RenderShape::Model {
++        if shape == RenderShape::Animated
++            && matches!(name, "ars_nouveau:imbuement_chamber" | "ars_nouveau:scribes_table")
++        {
++            // Gecko block poses currently run in the world renderer. Preserve
++            // the carried fallback inside independently meshed Sable plots.
++            Self::PlotOnly
++        } else if shape != RenderShape::Model {
+             Self::None
+         } else if (visible == Some("false") && is_create_animated_door(name))
+             || name == "create_new_age:generator_coil"
 diff --git a/crates/horizon-client-render/src/ui.rs b/crates/horizon-client-render/src/ui.rs
 index 135d89b..3fb3c3f 100644
 --- a/crates/horizon-client-render/src/ui.rs
@@ -841,7 +869,7 @@ index fbb1363..7ed8357 100644
      // target come back with the mob.
      if persistent_anger(m.species()) {
 diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
-index 5d11854..72ea025 100644
+index 5d11854..9f23519 100644
 --- a/crates/horizon-client/src/game.rs
 +++ b/crates/horizon-client/src/game.rs
 @@ -43,6 +43,10 @@ mod creaking;
@@ -872,7 +900,15 @@ index 5d11854..72ea025 100644
  mod jukebox;
  mod kinetics;
  mod lan;
-@@ -1372,6 +1379,8 @@ impl UiResources {
+@@ -1247,6 +1254,7 @@ struct WorldRest {
+     mob_data: horizon_client::mobs::MobData,
+     providers: Providers,
+     block_entity_render: horizon_client::block_entity_render::BlockEntityRenderer,
++    gecko_blocks: horizon_client::gecko_blocks::Models,
+     animate: horizon_client::animate_tick::AnimateTables,
+     fog: horizon_client::fog::FogTables,
+     music: horizon_client::music::MusicTables,
+@@ -1372,6 +1380,8 @@ impl UiResources {
          let started = Instant::now();
          // The textures of the modded client's model dump (mobs/modded), if there is one.
          horizon_client::hud::set_mod_entity_textures(horizon_client::mobs::modded::textures_dir());
@@ -881,7 +917,7 @@ index 5d11854..72ea025 100644
          let mut atlas = HudAtlas::build_over_with_cap(root, defaults, mod_texture_cap)?;
          atlas.compact_pixels();
          let resources = Self {
-@@ -1589,8 +1598,12 @@ fn select_creative_tab(
+@@ -1589,8 +1599,12 @@ fn select_creative_tab(
      tab: usize,
  ) {
      creative.select(tab);
@@ -895,7 +931,7 @@ index 5d11854..72ea025 100644
      clicks.skip_release();
  }
  
-@@ -1810,6 +1823,8 @@ struct Game<'a> {
+@@ -1810,6 +1824,8 @@ struct Game<'a> {
      spawn_wait: Vec<(i32, i32)>,
      mobs: Vec<Mob>,
      creatures: creatures::Creatures,
@@ -904,7 +940,7 @@ index 5d11854..72ea025 100644
      sculk: sculk::SculkState,
      raiding: raids::Raiding,
      attack_ticks: u32,
-@@ -2058,6 +2073,7 @@ struct Game<'a> {
+@@ -2058,6 +2074,7 @@ struct Game<'a> {
      recipe_tables: native_recipes::RecipeTables,
      /// The item panel beside container screens (`game/native_panel.rs`).
      panel: native_panel::Panel,
@@ -912,7 +948,7 @@ index 5d11854..72ea025 100644
      /// Horizon's own shader pack, while one is picked (`game/native_shaders.rs`).
      native_shaders: native_shaders::NativeShaders,
      /// Meshed sections waiting for an upload budget (Horizon settings).
-@@ -4739,6 +4755,10 @@ impl Game<'_> {
+@@ -4739,6 +4756,10 @@ impl Game<'_> {
                  self.swing_arm();
                  return Ok(true);
              }
@@ -923,7 +959,7 @@ index 5d11854..72ea025 100644
              if self.use_pumpkin(hit.pos, hit.face, held.as_ref())? {
                  self.swing_arm();
                  return Ok(true);
-@@ -6012,6 +6032,7 @@ impl Game<'_> {
+@@ -6012,6 +6033,7 @@ impl Game<'_> {
          horizon_client::spans::time("postprocess_chunks", || self.postprocess_chunks())?;
          if running {
              horizon_client::spans::time("tick_blocks", || self.tick_blocks())?;
@@ -931,7 +967,7 @@ index 5d11854..72ea025 100644
          }
          if running {
              horizon_client::spans::time("tick_paintings", || self.tick_paintings());
-@@ -6853,11 +6874,20 @@ impl Game<'_> {
+@@ -6853,11 +6875,20 @@ impl Game<'_> {
              Screen::DialogWarning => self.draw_dialog_warning(&mut batch),
              Screen::CommandBlock => self.draw_command_block(&mut batch),
              Screen::Inventory => {
@@ -955,7 +991,7 @@ index 5d11854..72ea025 100644
              }
              Screen::Chat => self.draw_chat_screen(&mut batch),
              Screen::Playing | Screen::Options | Screen::Win => {}
-@@ -7297,6 +7327,7 @@ impl Game<'_> {
+@@ -7297,6 +7328,7 @@ impl Game<'_> {
          self.last_inv_click = None;
      }
      pub(super) fn close_container(&mut self) {
@@ -963,7 +999,7 @@ index 5d11854..72ea025 100644
          self.mod_browser_closed();
          self.reset_inventory_clicks();
          self.close_station();
-@@ -8035,6 +8066,10 @@ impl Game<'_> {
+@@ -8035,6 +8067,10 @@ impl Game<'_> {
      fn inventory_press(&mut self, right: bool) {
          use horizon_client::container_screen::Target;
          use horizon_client::menu::Input;
@@ -974,7 +1010,7 @@ index 5d11854..72ea025 100644
          if self.mod_menu_press(u8::from(right)) {
              self.inv_clicks.skip_release();
              return;
-@@ -8431,7 +8466,11 @@ impl Game<'_> {
+@@ -8431,7 +8467,11 @@ impl Game<'_> {
          }
      }
      fn click_inventory(&mut self, right: bool) {
@@ -987,7 +1023,65 @@ index 5d11854..72ea025 100644
              return;
          }
          if self.recipe_book_click(right) {
-@@ -9871,6 +9910,7 @@ impl Game<'_> {
+@@ -8838,6 +8878,7 @@ impl Game<'_> {
+             // Block entities outside the view frustum are skipped (with a
+             // block of margin for models larger than their block).
+             let view = self.view_frustum;
++            let gecko = &self.res.rest().gecko_blocks;
+             // Beams and structure outlines reach far outside their block
+             // (BlockEntityRenderer.shouldRenderOffScreen): never culled.
+             let off_screen = |state: u32| {
+@@ -8850,18 +8891,18 @@ impl Game<'_> {
+                         | "minecraft:test_instance_block"
+                 )
+             };
+-            let visible = r.block_entities().filter(|(p, state)| {
+-                if !self.res.block_entity_render().renders(*state) {
+-                    return false;
+-                }
+-                off_screen(*state)
+-                    || view.is_none_or(|v| {
++            let in_view = |p: &[i32; 3]| {
++                view.is_none_or(|v| {
+                         let o =
+                             (glam::DVec3::new(f64::from(p[0]), f64::from(p[1]), f64::from(p[2]))
+                                 - camera)
+                                 .as_vec3();
+                         v.intersects(o - glam::Vec3::ONE, o + glam::Vec3::splat(2.0))
+                     })
++            };
++            let visible = r.block_entities().filter(|(p, state)| {
++                self.res.block_entity_render().renders(*state)
++                    && (off_screen(*state) || in_view(p))
+             });
+             if self.entity_culler.is_some() || self.pack_ids.is_some() {
+                 for block in visible {
+@@ -8879,6 +8920,24 @@ impl Game<'_> {
+                     .block_entity_render()
+                     .render(&scene, visible, &mut out);
+             }
++            if !gecko.is_empty() {
++                for &(pos, state) in r.block_entities() {
++                    let facts = self.res.facts().get(BlockStateId(state));
++                    if facts.render_shape != horizon_client::blocks::RenderShape::Animated
++                        || !gecko.renders(&facts.name) || !in_view(&pos)
++                    {
++                        continue;
++                    }
++                    let start = out.len();
++                    self.mark_block_entity(start, state);
++                    let facing = self.pack.assets.registry.state(BlockStateId(state))
++                        .and_then(|block| block.properties.get("facing").map(String::as_str));
++                    gecko.render(&facts.name, pos, facing, &scene, &mut out);
++                    if self.entity_culler.is_some() {
++                        self.cull_entity_vertices(&mut out, start);
++                    }
++                }
++            }
+             self.mark_stage(out.len(), "DESTROY");
+             for &(pos, stage) in &cracks {
+                 if self.plot_level(pos).is_some() {
+@@ -9871,6 +9930,7 @@ impl Game<'_> {
          self.selected = level.selected_slot.clamp(0, 8) as usize;
          self.streaming = streaming;
          self.world = world;
@@ -995,7 +1089,7 @@ index 5d11854..72ea025 100644
          self.inventory = inventory;
          self.save = save;
          self.level = level;
-@@ -10012,6 +10052,7 @@ impl Game<'_> {
+@@ -10012,6 +10072,7 @@ impl Game<'_> {
          world.watched = std::mem::take(&mut self.world.watched);
          self.streaming = streaming;
          self.world = world;
@@ -1003,7 +1097,7 @@ index 5d11854..72ea025 100644
          self.save = save;
          self.dim = target;
          self.level.dimension = target.id().to_owned();
-@@ -10258,6 +10299,9 @@ impl Game<'_> {
+@@ -10258,6 +10319,9 @@ impl Game<'_> {
      /// Let go of every entity of the level (saved first): the next world
      /// opened must not inherit them, nor save them as its own.
      fn clear_entities(&mut self) {
@@ -1013,7 +1107,7 @@ index 5d11854..72ea025 100644
          self.mobs.clear();
          self.dropped.clear();
          self.orbs.clear();
-@@ -12003,6 +12047,9 @@ impl Game<'_> {
+@@ -12003,6 +12067,9 @@ impl Game<'_> {
      fn creative_origin(batch: &HudBatch) -> (f32, f32) {
          batch.centered_origin(Creative::WIDTH, Creative::HEIGHT)
      }
@@ -1023,7 +1117,7 @@ index 5d11854..72ea025 100644
      /// A creative tab's title: `itemGroup.*`, else the export's English title.
      fn creative_tab_title(&self, tab: &horizon_client::creative::Tab) -> String {
          horizon_client::creative::item_group_key(&tab.id)
-@@ -12054,8 +12101,15 @@ impl Game<'_> {
+@@ -12054,8 +12121,15 @@ impl Game<'_> {
          let (ox, oy) = Self::creative_origin(batch);
          let selected = self.creative_screen.selected;
          // Only what is drawn of the tabs: their stacks stay where they are.
@@ -1041,7 +1135,7 @@ index 5d11854..72ea025 100644
          let tab_sprite = |t: &horizon_client::creative::Tab, on: bool| {
              format!(
                  "gui/sprites/container/creative_inventory/tab_{}_{}_{}",
-@@ -12073,8 +12127,8 @@ impl Game<'_> {
+@@ -12073,8 +12147,8 @@ impl Game<'_> {
              rgba(16, 16, 16, 160),
          );
          // Unselected tabs behind the panel, then the panel, then the selected tab.
@@ -1052,7 +1146,7 @@ index 5d11854..72ea025 100644
                  let (tx, ty) = Creative::tab_position(t);
                  batch.sprite(&self.gui.atlas, &tab_sprite(t, false), ox + tx, oy + ty);
                  let mouse = (self.cursor.0 - ox, self.cursor.1 - oy);
-@@ -12099,7 +12153,7 @@ impl Game<'_> {
+@@ -12099,7 +12173,7 @@ impl Game<'_> {
          }
          let (tx, ty) = Creative::tab_position(tab);
          batch.sprite(&self.gui.atlas, &tab_sprite(tab, true), ox + tx, oy + ty);
@@ -1061,7 +1155,7 @@ index 5d11854..72ea025 100644
              let (tx, ty) = Creative::tab_position(t);
              let stack = ItemStack {
                  item: Arc::from(t.icon.as_str()),
-@@ -12117,6 +12171,14 @@ impl Game<'_> {
+@@ -12117,6 +12191,14 @@ impl Game<'_> {
          let atlas = &self.gui.atlas;
          if !tab.inventory {
              let title = self.creative_tab_title(tab);
@@ -1076,7 +1170,7 @@ index 5d11854..72ea025 100644
              batch.text(
                  atlas,
                  &title,
-@@ -12126,6 +12188,22 @@ impl Game<'_> {
+@@ -12126,6 +12208,22 @@ impl Game<'_> {
                  false,
              );
          }
@@ -1099,7 +1193,7 @@ index 5d11854..72ea025 100644
          if tab.search {
              // CreativeModeInventoryScreen: an unbordered EditBox of 50 at (82, 6).
              let search = &mut self.creative_screen.search;
-@@ -12219,7 +12297,7 @@ impl Game<'_> {
+@@ -12219,7 +12317,7 @@ impl Game<'_> {
                  oy + Creative::SCROLL_Y + self.creative_screen.scroller_offset(),
              );
          }
@@ -1108,7 +1202,7 @@ index 5d11854..72ea025 100644
              let (tx, ty) = Creative::tab_position(t);
              if self.cursor.0 >= ox + tx
                  && self.cursor.0 < ox + tx + 26.0
-@@ -12273,6 +12351,9 @@ impl Game<'_> {
+@@ -12273,6 +12371,9 @@ impl Game<'_> {
              && cursor.1 < oy + y + 16.0
      }
      fn click_creative(&mut self, right: bool) {
@@ -1118,7 +1212,7 @@ index 5d11854..72ea025 100644
          let Some(size) = self
              .renderer
              .as_ref()
-@@ -12283,16 +12364,29 @@ impl Game<'_> {
+@@ -12283,16 +12384,29 @@ impl Game<'_> {
          let batch = HudBatch::new(size);
          let (ox, oy) = Self::creative_origin(&batch);
          let (cx, cy) = self.cursor;
@@ -1158,7 +1252,7 @@ index 5d11854..72ea025 100644
          }
          if self.creative_inventory_open() {
              if Self::creative_trash_hovered(&batch, self.cursor) {
-@@ -13198,6 +13292,16 @@ impl Game<'_> {
+@@ -13198,6 +13312,16 @@ impl Game<'_> {
      }
      /// A key press while a world is open (keyboard or control socket).
      fn key_pressed(&mut self, key: KeyCode) -> Result<()> {
@@ -1175,7 +1269,7 @@ index 5d11854..72ea025 100644
          if self.mod_menu_key(key) {
              return Ok(());
          }
-@@ -13966,6 +14070,7 @@ impl ApplicationHandler for Game<'_> {
+@@ -13966,6 +14090,7 @@ impl ApplicationHandler for Game<'_> {
                          }) * wheel_sensitivity
                      };
                      let d = scaled(raw_y) as f32;
@@ -1183,7 +1277,7 @@ index 5d11854..72ea025 100644
                      if self.dialog_open() {
                          self.dialog_scroll(d);
                      } else if self.code_of_conduct.is_some() {
-@@ -14349,6 +14454,13 @@ impl ApplicationHandler for Game<'_> {
+@@ -14349,6 +14474,13 @@ impl ApplicationHandler for Game<'_> {
                  WindowEvent::KeyboardInput { event, .. } if self.book.is_some() => {
                      self.book_key(&event)
                  }
@@ -1197,7 +1291,7 @@ index 5d11854..72ea025 100644
                  WindowEvent::KeyboardInput { event, .. }
                      if self.screen == Screen::Creative
                          && self.creative_screen.tab().search
-@@ -15082,6 +15194,8 @@ impl<'a> Game<'a> {
+@@ -15082,6 +15214,8 @@ impl<'a> Game<'a> {
              spawn_wait: Vec::new(),
              mobs: Vec::new(),
              creatures: Default::default(),
@@ -1206,7 +1300,7 @@ index 5d11854..72ea025 100644
              sculk: Default::default(),
              raiding: Default::default(),
              attack_ticks: 100,
-@@ -15243,6 +15357,7 @@ impl<'a> Game<'a> {
+@@ -15243,6 +15377,7 @@ impl<'a> Game<'a> {
              mods: Default::default(),
              recipe_tables: Default::default(),
              panel: Default::default(),
@@ -1214,7 +1308,7 @@ index 5d11854..72ea025 100644
              native_shaders: Default::default(),
              sky_darken_memo: Default::default(),
              persist: Default::default(),
-@@ -16137,8 +16252,28 @@ fn load_world_rest(
+@@ -16137,8 +16272,28 @@ fn load_world_rest(
          horizon_client::mobs::gecko::load(root);
          horizon_client::mobs::modded::load();
          horizon_client::player_anim::load(root);
@@ -1245,6 +1339,14 @@ index 5d11854..72ea025 100644
              .into_iter()
              .map(|(k, v)| (k, Arc::new(v)))
              .collect()
+@@ -16150,6 +16305,7 @@ fn load_world_rest(
+         transformers,
+         providers,
+         block_entity_render,
++        gecko_blocks: horizon_client::gecko_blocks::Models::load(root),
+         animate,
+         fog,
+         music,
 diff --git a/crates/horizon-client/src/game/agent.rs b/crates/horizon-client/src/game/agent.rs
 index e10077a..8dfac2e 100644
 --- a/crates/horizon-client/src/game/agent.rs
@@ -2656,10 +2758,10 @@ index 5413cce..58ff255 100644
          self.mob_ambient(id)?;
 diff --git a/crates/horizon-client/src/game/gecko_effects.rs b/crates/horizon-client/src/game/gecko_effects.rs
 new file mode 100644
-index 0000000..56a4dd4
+index 0000000..3824be4
 --- /dev/null
 +++ b/crates/horizon-client/src/game/gecko_effects.rs
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,268 @@
 +//! Client-side effect adapters for Gecko animation keyframes.
 +use super::Game;
 +use horizon_client::{
@@ -2757,6 +2859,47 @@ index 0000000..56a4dd4
 +    aliases.get(effect).map_or(effect, String::as_str)
 +}
 +
++fn resolve_sound(routes: &Routes, entity: &str, effect: &str) -> String {
++    let resolved = routes
++        .sounds
++        .get(effect)
++        .map(String::as_str)
++        .or_else(|| authored_sound(entity, effect))
++        .unwrap_or(effect);
++    if resolved.contains(':') {
++        return resolved.to_owned();
++    }
++    let namespace = entity
++        .split_once(':')
++        .map_or("minecraft", |(namespace, _)| namespace);
++    format!("{namespace}:{resolved}")
++}
++
++// The shipped animations use callback labels here. Map them to the exact
++// events in Mowzie's registered sounds.json for the corresponding entity.
++fn authored_sound(entity: &str, effect: &str) -> Option<&'static str> {
++    match (entity, effect) {
++        ("mowziesmobs:umvuthi", "bless") => Some("mowziesmobs:umvuthi.bless"),
++        (
++            "mowziesmobs:umvuthana"
++            | "mowziesmobs:umvuthana_crane"
++            | "mowziesmobs:umvuthana_crane_player"
++            | "mowziesmobs:umvuthana_raptor"
++            | "mowziesmobs:umvuthana_follower_raptor"
++            | "mowziesmobs:umvuthana_follower_player",
++            "roar",
++        ) => Some("mowziesmobs:umvuthana.roar"),
++        ("mowziesmobs:sculptor", "clap1") => Some("mowziesmobs:sculptor.clap"),
++        ("mowziesmobs:sculptor", "make_gauntlet_effects") => {
++            Some("mowziesmobs:sculptor.make_gauntlet_effects")
++        }
++        ("mowziesmobs:sculptor", "make_gauntlet_piece") => {
++            Some("mowziesmobs:sculptor.make_gauntlet_piece")
++        }
++        _ => None,
++    }
++}
++
 +impl Game<'_> {
 +    pub(super) fn tick_gecko_effects(&mut self) {
 +        use events::EventKind;
@@ -2798,13 +2941,7 @@ index 0000000..56a4dd4
 +                continue;
 +            }
 +            if sound {
-+                let resolved = resolve(&routes.sounds, name);
-+                let event_id = if resolved.contains(':') {
-+                    resolved.to_owned()
-+                } else {
-+                    let namespace = mob.kind.id.as_str().split_once(':').map_or("minecraft", |(ns, _)| ns);
-+                    format!("{namespace}:{resolved}")
-+                };
++                let event_id = resolve_sound(routes, mob.kind.id.as_str(), name);
 +                let known = self.audio.engine.registry.get(&event_id).is_some();
 +                if known {
 +                    self.audio.play_unshared(&event_id, Some(event.position), 1.0, 1.0);
@@ -2838,6 +2975,53 @@ index 0000000..56a4dd4
 +
 +#[cfg(test)]
 +mod tests {
++    use super::{Routes, resolve_sound};
++
++    #[test]
++    fn carried_mowzie_keyframe_sounds_use_their_registered_events() {
++        let routes = Routes::default();
++        for (entity, label, event) in [
++            ("umvuthi", "bless", "umvuthi.bless"),
++            ("umvuthana", "roar", "umvuthana.roar"),
++            ("umvuthana_crane", "roar", "umvuthana.roar"),
++            ("umvuthana_crane_player", "roar", "umvuthana.roar"),
++            ("umvuthana_raptor", "roar", "umvuthana.roar"),
++            ("umvuthana_follower_raptor", "roar", "umvuthana.roar"),
++            ("umvuthana_follower_player", "roar", "umvuthana.roar"),
++            ("sculptor", "clap1", "sculptor.clap"),
++            ("sculptor", "make_gauntlet_effects", "sculptor.make_gauntlet_effects"),
++            ("sculptor", "make_gauntlet_piece", "sculptor.make_gauntlet_piece"),
++            ("frostmaw", "roar", "roar"),
++        ] {
++            assert_eq!(
++                resolve_sound(&routes, &format!("mowziesmobs:{entity}"), label),
++                format!("mowziesmobs:{event}")
++            );
++        }
++        assert_eq!(resolve_sound(&routes, "other:sculptor", "clap1"), "other:clap1");
++        assert_eq!(
++            resolve_sound(&routes, "mowziesmobs:sculptor", "other:clap1"),
++            "other:clap1"
++        );
++    }
++
++    #[test]
++    fn explicit_sound_routes_take_precedence_over_carried_aliases() {
++        let mut routes = Routes::default();
++        routes
++            .sounds
++            .insert("clap1".into(), "minecraft:entity.player.levelup".into());
++        routes.sounds.insert("bless".into(), "alternate".into());
++        assert_eq!(
++            resolve_sound(&routes, "mowziesmobs:sculptor", "clap1"),
++            "minecraft:entity.player.levelup"
++        );
++        assert_eq!(
++            resolve_sound(&routes, "mowziesmobs:umvuthi", "bless"),
++            "mowziesmobs:alternate"
++        );
++    }
++
 +    #[test]
 +    fn pre_effect_script_can_move_a_particle_with_bounded_vectors() {
 +        let script = "v.offset_x = 30; v.offset_y = query.anim_time; v.velocity_z = -9;";
@@ -6191,7 +6375,7 @@ index 18af808..bd4177e 100644
          } else if let Some(b) = self.boats.iter().find(|b| b.id == id) {
              b.entity_type()
 diff --git a/crates/horizon-client/src/game/remote.rs b/crates/horizon-client/src/game/remote.rs
-index c996b59..43957a2 100644
+index c996b59..b57548d 100644
 --- a/crates/horizon-client/src/game/remote.rs
 +++ b/crates/horizon-client/src/game/remote.rs
 @@ -6,6 +6,7 @@
@@ -6202,6 +6386,15 @@ index c996b59..43957a2 100644
  mod sable_motion;
  mod steering_wheel;
  
+@@ -24,7 +25,7 @@ use horizon_client::{
+     hud::HudBatch,
+     items::ItemStack,
+     menu::Input,
+-    mobs::{Mob, MobType, Who},
++    mobs::{Mob, MobType, Who, gecko},
+     motion::{MotionWorld, PlayerMotion},
+     net::{Event, Session},
+     save::SaveDir,
 @@ -176,6 +177,7 @@ pub(super) struct Remote {
      temperature: Option<horizon_client::homeostatic::Temperature>,
      pub(super) sable_dimension: Option<String>,
@@ -6334,7 +6527,7 @@ index c996b59..43957a2 100644
      }
      /// Switch to a (possibly new) dimension: a fresh client level.
      fn enter_remote_dimension(&mut self, spawn: &play::SpawnInfo, keep_world: bool) {
-@@ -2020,22 +2091,39 @@ impl Game<'_> {
+@@ -2020,22 +2091,44 @@ impl Game<'_> {
          }
          Some(t)
      }
@@ -6350,7 +6543,8 @@ index c996b59..43957a2 100644
 +        use horizon_client::mobs::native_boss::{BLUE_FIREBALL, GAUNTLET, LICH};
          let [yaw, pitch, head] = rotation;
          let at = Vec3::new(position[0], position[1], position[2]);
-+        let translated = self.remote_uses_1211()
++        let translated_server = self.remote_uses_1211();
++        let translated = translated_server
 +            && (matches!(kind, GAUNTLET | LICH | BLUE_FIREBALL)
 +                || horizon_client::mobs::mowzie_native::ENTITY_IDS.contains(&kind));
          let mob_type = if kind == "minecraft:player" {
@@ -6372,17 +6566,21 @@ index c996b59..43957a2 100644
 +                .filter(|_| !translated)
 +                .cloned()
 +                .or_else(|| {
-+                    // A mod's Java-modelled mob from the modded client's model dump (renderer
-+                    // exact), else a ported mod's GeckoLib mob; both on a vanilla type's physics.
 +                    let template = self.res.mob_types().get("minecraft:pig")?;
++                    // A locally configured Gecko controller needs the carried
++                    // Gecko model to display the server's named triggers.
++                    if translated_server && let Some(animated) = gecko::triggerable_mob_type(template, kind) {
++                        return Some(Arc::new(animated));
++                    }
++                    // Prefer the rendered Java model dump for other mod entities.
 +                    horizon_client::mobs::modded::mob_type(template, kind)
-+                        .or_else(|| horizon_client::mobs::gecko::mob_type(template, kind))
++                        .or_else(|| gecko::mob_type(template, kind))
 +                        .map(Arc::new)
 +                })
          };
          let mob_type = mob_type.or_else(|| self.stand_in_mob_type(kind));
          if kind == "minecraft:ender_dragon" {
-@@ -2057,6 +2145,7 @@ impl Game<'_> {
+@@ -2057,6 +2150,7 @@ impl Game<'_> {
              });
          }
          if let Some(t) = mob_type {
@@ -6390,7 +6588,7 @@ index c996b59..43957a2 100644
              let mut mob = Mob::new(id as u32, t, at, head);
              super::remote_mob_data::client_defaults(&mut mob);
              (mob.yaw, mob.previous_yaw) = (yaw, yaw);
-@@ -2284,6 +2373,7 @@ impl Game<'_> {
+@@ -2284,6 +2378,7 @@ impl Game<'_> {
          self.turn_remote_projectile(id, rotation);
      }
      fn remove_entity(&mut self, id: i32) {
@@ -6398,7 +6596,7 @@ index c996b59..43957a2 100644
          // Entity.setRemoved detaches every passenger, even when no empty
          // SetPassengers packet preceded the vehicle's removal. Otherwise
          // mobs and other players keep their passenger pose after it is gone.
-@@ -2318,7 +2408,7 @@ impl Game<'_> {
+@@ -2318,7 +2413,7 @@ impl Game<'_> {
          }
      }
      /// Map a menu slot to Horizon's inventory screen slot ids.
@@ -6407,17 +6605,37 @@ index c996b59..43957a2 100644
          let s = usize::try_from(slot).ok()?;
          // A container of `n` slots, then the inventory and the hotbar.
          let slots = |n: usize| -> Option<usize> {
-@@ -2761,6 +2851,9 @@ impl Game<'_> {
+@@ -2761,6 +2856,29 @@ impl Game<'_> {
                      Err(err) => log::debug!("NeoForge menu data payload: {err}"),
                  }
              }
 +            C::CustomPayload(p) if p.channel == horizon_client::jei::RESULT => {
 +                self.jei_transfer_response(&p.data);
 +            }
++            C::CustomPayload(p)
++                if self.remote_uses_1211()
++                    && horizon_client::net::gecko_payload::is_entity_channel(&p.channel) =>
++            {
++                use horizon_client::net::gecko_payload::{EntityAnimation, Operation};
++                if let Some(event) = EntityAnimation::decode(&p.channel, &p.data)
++                    && let Some(mob) = self.mobs.iter().find(|mob| mob.id == event.id)
++                {
++                    let controller = event.controller.as_deref();
++                    let applied = match &event.operation {
++                        Operation::Start(trigger) => {
++                            gecko::trigger_entity(mob, controller, trigger)
++                        }
++                        Operation::Stop(trigger) => {
++                            gecko::stop_entity_trigger(mob, controller, trigger.as_deref())
++                        }
++                    };
++                    log::debug!("Gecko entity {} animation payload: applied={applied}", event.id);
++                }
++            }
              C::CustomPayload(p) if horizon_client::net::is_mod_menu_channel(&p.channel) => {
                  self.mod_menu_payload(&p.channel, &p.data);
              }
-@@ -3052,25 +3145,42 @@ impl Game<'_> {
+@@ -3052,25 +3170,42 @@ impl Game<'_> {
              }
              C::SetEntityData(p) => {
                  if let Some(remote) = self.remote.as_mut()
@@ -6472,7 +6690,7 @@ index c996b59..43957a2 100644
                      }
                  }
                  self.sync_transporter_context();
-@@ -3762,11 +3872,11 @@ impl Game<'_> {
+@@ -3762,11 +3897,11 @@ impl Game<'_> {
                  }
              }
              C::ContainerSetContent(p) => {
@@ -6486,7 +6704,7 @@ index c996b59..43957a2 100644
                  if let Some(r) = self.remote.as_mut() {
                      if p.container == 0 {
                          r.inventory_state_id = p.state;
-@@ -3815,7 +3925,7 @@ impl Game<'_> {
+@@ -3815,7 +3950,7 @@ impl Game<'_> {
              }
              C::ContainerSetSlot(p) => {
                  let active = self.remote_menu_id();
@@ -6495,7 +6713,7 @@ index c996b59..43957a2 100644
                      return Ok(());
                  }
                  if let Some(r) = self.remote.as_mut() {
-@@ -6600,6 +6710,35 @@ impl Game<'_> {
+@@ -6600,6 +6735,35 @@ impl Game<'_> {
          if self.keys.contains(&KeyCode::ShiftLeft) && hands_full {
              return (InteractionResult::Pass, DryUse::default());
          }
@@ -6531,7 +6749,7 @@ index c996b59..43957a2 100644
          if self.jukebox_takes(hit.pos, held) {
              return (InteractionResult::Success, DryUse::default());
          }
-@@ -7636,6 +7775,7 @@ impl Game<'_> {
+@@ -7636,6 +7800,7 @@ impl Game<'_> {
          self.remote_close_local();
      }
      fn remote_close_local(&mut self) {
@@ -6539,7 +6757,7 @@ index c996b59..43957a2 100644
          self.recipe_ui.reset_screen();
          if let Some(r) = self.remote.as_mut() {
              r.menu = None;
-@@ -7732,6 +7872,9 @@ impl Game<'_> {
+@@ -7732,6 +7897,9 @@ impl Game<'_> {
      }
  
      fn remote_open_screen(&mut self, p: play::OpenScreen, extra: &[u8]) {
@@ -6549,7 +6767,7 @@ index c996b59..43957a2 100644
          // A new RecipeBookComponent owns fresh ghost slots and an overlay,
          // even when the server replaces a menu without a close packet.
          self.recipe_ui.reset_screen();
-@@ -7807,53 +7950,22 @@ impl Game<'_> {
+@@ -7807,53 +7975,22 @@ impl Game<'_> {
              self.remote_open_merchant(p.container, title);
              return;
          }
@@ -6615,7 +6833,7 @@ index c996b59..43957a2 100644
              r.menu_title = Some(title);
          }
          self.craft_size = if menu == "minecraft:crafting" { 3 } else { 2 };
-@@ -8403,6 +8515,12 @@ type DryUse = (DryChanges, Vec<DrySound>);
+@@ -8403,6 +8540,12 @@ type DryUse = (DryChanges, Vec<DrySound>);
  /// Where `BlockItem.place` on the dry level placed, and the blocks it set.
  type DryPlace = (horizon_core::position::BlockPos, DryChanges);
  
@@ -6628,7 +6846,7 @@ index c996b59..43957a2 100644
  /// The blocks a guest's hand flips that its use predicts (and hears at once): a wooden or
  /// copper door, trapdoor or fence gate, a lever or a button. An iron door or trapdoor has
  /// no hand use.
-@@ -8867,13 +8985,32 @@ fn stand_in_mob(kind: &str) -> Option<&'static str> {
+@@ -8867,13 +9010,32 @@ fn stand_in_mob(kind: &str) -> Option<&'static str> {
  #[cfg(test)]
  mod tests {
      use super::{
@@ -6664,7 +6882,7 @@ index c996b59..43957a2 100644
      #[test]
      fn mob_interpolation_without_a_handler_leaves_no_result() {
          let mut out = MobInterpolationInput {
-@@ -9413,6 +9550,26 @@ mod tests {
+@@ -9413,6 +9575,26 @@ mod tests {
          assert_eq!(Game::menu_slot("inventory", 46), None);
      }
  
@@ -6986,6 +7204,576 @@ index 159414b..f856107 100644
              }
              nodes.extend(self.slots().into_iter().map(|i| {
                  let (x, y) = self.slot_position(i);
+diff --git a/crates/horizon-client/src/gecko_blocks.rs b/crates/horizon-client/src/gecko_blocks.rs
+new file mode 100644
+index 0000000..e6edae1
+--- /dev/null
++++ b/crates/horizon-client/src/gecko_blocks.rs
+@@ -0,0 +1,235 @@
++//! Render carriers for installed GeckoLib block models.
++
++use crate::{
++    block_entity_render::{Scene, vertex_light},
++    mesher::Vertex,
++    mobs::{
++        Part, Polygon, anim::Poses,
++        gecko::{self, anim::Clip, geo::GeoPart, molang::MolangContext},
++        render,
++    },
++};
++use glam::{DVec3, Mat4, Vec3};
++use horizon_world::content_view;
++use std::{
++    path::Path,
++    sync::atomic::{AtomicI64, AtomicU8, Ordering},
++};
++
++#[derive(Clone, Copy)]
++struct Spec {
++    id: &'static str,
++    model: &'static str,
++    texture_path: &'static str,
++    sprite: &'static str,
++    idle: Option<(&'static str, &'static str)>,
++}
++
++const SPECS: [Spec; 2] = [
++    Spec {
++        id: "ars_nouveau:scribes_table",
++        model: "assets/ars_nouveau/geo/scribes_table.geo.json",
++        texture_path: "assets/ars_nouveau/textures/block/scribes_table.png",
++        sprite: "ars_nouveau:block/scribes_table",
++        // create_glyph2 is an action clip. Keep the rest pose until there is
++        // an authoritative crafting trigger.
++        idle: None,
++    },
++    Spec {
++        id: "ars_nouveau:imbuement_chamber",
++        model: "assets/ars_nouveau/geo/imbuement_chamber.geo.json",
++        texture_path: "assets/ars_nouveau/textures/block/imbuement_chamber.png",
++        sprite: "ars_nouveau:block/imbuement_chamber",
++        idle: Some(("assets/ars_nouveau/animations/imbuement_chamber_animations.json", "float")),
++    },
++];
++
++pub(crate) fn has_render_assets(
++    id: &str, read: impl Fn(&str) -> Option<Vec<u8>>,
++) -> bool {
++    SPECS.iter().find(|spec| spec.id == id)
++        .is_some_and(|spec| load_model(*spec, &read).is_some())
++}
++
++fn load_model(spec: Spec, read: &impl Fn(&str) -> Option<Vec<u8>>) -> Option<BlockModel> {
++    let geo = read(spec.model)?;
++    let texture = read(spec.texture_path)?;
++    let width = u32::from_be_bytes(texture.get(16..20)?.try_into().ok()?);
++    let height = u32::from_be_bytes(texture.get(20..24)?.try_into().ok()?);
++    if width > 1024 || height > 512 || crate::hud::decode_bytes(&texture).is_err() {
++        return None;
++    }
++    let model = gecko::geo::parse_geo(std::str::from_utf8(&geo).ok()?).ok()?;
++    if !model.roots.iter().any(has_polygons) {
++        return None;
++    }
++    let idle = spec.idle
++        .and_then(|(path, name)| {
++            let animation = read(path)?;
++            let mut file = gecko::anim::parse_animations(std::str::from_utf8(&animation).ok()?).ok()?;
++            Some((name, file.clips.remove(name)?))
++        });
++    Some(BlockModel {
++        spec,
++        roots: model.roots.into_iter().map(part).collect(),
++        idle,
++        last_trace_tick: AtomicI64::new(-20),
++        traces: AtomicU8::new(0),
++    })
++}
++
++fn has_polygons(part: &GeoPart) -> bool {
++    !part.polygons.is_empty() || part.children.iter().any(has_polygons)
++}
++
++fn part(geo: GeoPart) -> Part {
++    Part {
++        name: geo.name,
++        pose: geo.pose,
++        polygons: geo.polygons.into_iter().map(|p| Polygon {
++            normal: p.normal,
++            vertices: p.vertices,
++        }).collect(),
++        children: geo.children.into_iter().map(part).collect(),
++    }
++}
++
++struct BlockTime(f32);
++
++impl MolangContext for BlockTime {
++    fn query(&self, name: &str) -> f32 {
++        if name == "query.life_time" { self.0 } else { 0.0 }
++    }
++}
++
++struct BlockModel {
++    spec: Spec,
++    roots: Vec<Part>,
++    idle: Option<(&'static str, Clip)>,
++    last_trace_tick: AtomicI64,
++    traces: AtomicU8,
++}
++
++pub struct Models(Vec<BlockModel>);
++
++impl Models {
++    pub fn load(root: &Path) -> Self {
++        let read = |name: &str| content_view::read(root.join(name)).ok();
++        Self(SPECS.into_iter().filter_map(|spec| load_model(spec, &read)).collect())
++    }
++
++    pub fn renders(&self, id: &str) -> bool {
++        self.0.iter().any(|block| block.spec.id == id)
++    }
++
++    pub fn is_empty(&self) -> bool {
++        self.0.is_empty()
++    }
++
++    pub fn render(
++        &self,
++        id: &str,
++        position: [i32; 3],
++        facing: Option<&str>,
++        scene: &Scene<'_>,
++        out: &mut Vec<Vertex>,
++    ) {
++        let Some(block) = self.0.iter().find(|block| block.spec.id == id) else { return };
++        let Some(sprite) = scene.sprites.get(block.spec.sprite) else { return };
++        let [x, y, z] = position;
++        let center = (DVec3::new(f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5)
++            - scene.camera).as_vec3();
++        let base = Mat4::from_translation(center) * facing_transform(facing);
++        // Map the authored flat Gecko origin to the vanilla world axes.
++        let base = base * Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
++        let light = vertex_light(scene.world.light(x, y, z));
++        let uv = [sprite.u0, sprite.v0, sprite.u1, sprite.v1];
++        let time = (scene.game_time.max(0) as f32 + scene.partial) / 20.0;
++        let bones = block.idle.as_ref()
++            .filter(|_| center.length_squared() <= 4096.0)
++            .map_or_else(Vec::new, |(_, clip)| clip.sample(time, &BlockTime(time)));
++        let start = out.len();
++        for root in &block.roots {
++            let mut poses = Poses::new(root);
++            for (bone, sample) in &bones {
++                if !poses.has(bone) {
++                    continue;
++                }
++                let pose = poses.get(bone);
++                for i in 0..3 {
++                    let sign = if i == 1 { -1.0 } else { 1.0 };
++                    pose[i] += sign * sample.position[i];
++                    pose[i + 3] -= sign * sample.rotation_deg[i].to_radians();
++                    pose[i + 6] *= sample.scale[i];
++                }
++            }
++            render::draw(root, base, &poses, uv, 0xFFFF_FFFF, light, 0, out);
++        }
++        if out.len() > start && gecko::trace_enabled()
++            && block.traces.load(Ordering::Relaxed) < 4
++            && scene.game_time.saturating_sub(block.last_trace_tick.load(Ordering::Relaxed)) >= 5
++        {
++            block.last_trace_tick.store(scene.game_time, Ordering::Relaxed);
++            block.traces.fetch_add(1, Ordering::Relaxed);
++            let (clip, seconds) = block.idle.as_ref().filter(|_| !bones.is_empty())
++                .map_or(("rest", 0.0), |(name, clip)| {
++                    (*name, time.rem_euclid(clip.length().max(f32::EPSILON)))
++                });
++            log::info!("gecko_block {}", serde_json::json!({
++                "id": id, "position": position, "clip": clip, "seconds": seconds,
++                "vertices": out.len() - start,
++            }));
++        }
++    }
++}
++
++fn facing_transform(facing: Option<&str>) -> Mat4 {
++    use std::f32::consts::{FRAC_PI_2, PI};
++    let (x, y) = match facing {
++        Some("east") => (FRAC_PI_2, FRAC_PI_2),
++        Some("west") => (FRAC_PI_2, -FRAC_PI_2),
++        Some("north") => (FRAC_PI_2, 0.0),
++        Some("south") => (-FRAC_PI_2, 0.0),
++        Some("down") => (PI, 0.0),
++        _ => return Mat4::IDENTITY,
++    };
++    let center = Vec3::new(0.0, 0.5, 0.0);
++    Mat4::from_translation(center)
++        * Mat4::from_rotation_y(-y)
++        * Mat4::from_rotation_x(-x)
++        * Mat4::from_translation(-center)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn replaces_a_terrain_model_only_with_verified_geometry_and_texture() {
++        let geo = br#"{"minecraft:geometry":[{"description":{
++            "texture_width":16,"texture_height":16},"bones":[{"name":"root",
++            "pivot":[0,0,0],"cubes":[{"origin":[-2,0,-2],"size":[4,4,4],"uv":[0,0]}]}]}]}"#;
++        let spec = SPECS[0];
++        let mut png = Vec::new();
++        {
++            let mut encoder = png::Encoder::new(&mut png, 1, 1);
++            encoder.set_color(png::ColorType::Rgba);
++            encoder.write_header().unwrap().write_image_data(&[255; 4]).unwrap();
++        }
++        let assets = |name: &str| {
++            if name == spec.model { Some(geo.to_vec()) }
++            else if name == spec.texture_path { Some(png.clone()) }
++            else { None }
++        };
++        assert!(has_render_assets(spec.id, assets));
++        assert!(!has_render_assets("ars_additions:warp_nexus", assets));
++        assert!(!has_render_assets(spec.id, |name| (name == spec.model).then(|| geo.to_vec())));
++        assert!(!has_render_assets(spec.id, |name| {
++            if name == spec.model { Some(geo.to_vec()) }
++            else { Some(png[..24].to_vec()) }
++        }));
++        assert_eq!(facing_transform(Some("up")), Mat4::IDENTITY);
++        let down = facing_transform(Some("down")).transform_point3(Vec3::Y);
++        assert!(down.abs_diff_eq(Vec3::ZERO, 1e-6));
++    }
++}
+diff --git a/crates/horizon-client/src/item_render.rs b/crates/horizon-client/src/item_render.rs
+index bccc2c4..590b0fe 100644
+--- a/crates/horizon-client/src/item_render.rs
++++ b/crates/horizon-client/src/item_render.rs
+@@ -7,6 +7,7 @@
+ //! them: [`gui`] into the HUD batch with the GUI item lighting, [`WorldSink`]
+ //! into entity vertices with the level's lighting.
+ pub mod gui;
++mod gecko;
+ mod special;
+ 
+ use crate::{
+@@ -144,6 +145,7 @@ impl SpecialHost for NoHost {
+ #[derive(Clone, Debug)]
+ pub enum LayerGeometry {
+     Quads(Arc<BakedItemModel>),
++    Gecko(gecko::Draw),
+     Special {
+         model: SpecialModel,
+         argument: Value,
+@@ -212,6 +214,11 @@ impl ItemRenderState {
+                 LayerGeometry::Quads(baked) => {
+                     submit_quads(renderer, baked, layer, self.display, m, sprites, sink);
+                 }
++                LayerGeometry::Gecko(draw) => {
++                    if draw.submit(sprites, self.display, m, layer.foil, sink) {
++                        return;
++                    }
++                }
+                 LayerGeometry::Special { model, argument } => special::submit(
+                     renderer,
+                     model,
+@@ -449,6 +456,7 @@ pub struct ItemRenderer {
+     pub(crate) gui_drawn: Mutex<HashMap<gui::DrawnKey, Arc<[crate::hud::HudVertex]>>>,
+     /// Entity model layers of the special renderers.
+     parts: HashMap<String, ModelPart>,
++    gecko: HashMap<&'static str, Arc<gecko::Model>>,
+     /// `colormap/grass.png` as ARGB.
+     grass: Vec<i32>,
+     /// `minecraft:item` registry ids (`Item.getId`).
+@@ -916,6 +924,7 @@ impl ItemRenderer {
+             extents: Mutex::default(),
+             gui_drawn: Mutex::default(),
+             parts,
++            gecko: gecko::load(root),
+             grass,
+         })
+     }
+@@ -1001,8 +1010,9 @@ impl ItemRenderer {
+             seed,
+         };
+         let resolved = self.models.resolve(stack, &ctx, env);
++        let gecko = self.gecko.get(stack.item.as_str()).filter(|m| m.supports(display));
+         let mut animated = false;
+-        let layers = resolved
++        let mut layers: Vec<_> = resolved
+             .layers
+             .into_iter()
+             .map(|layer| {
+@@ -1041,6 +1051,11 @@ impl ItemRenderer {
+                 }
+             })
+             .collect();
++        if let Some(model) = gecko {
++            let foil = layers.first().map_or(FoilType::None, |layer| layer.foil);
++            layers.insert(0, model.layer(display, owner, level, foil));
++            animated |= model.animated();
++        }
+         ItemRenderState {
+             display,
+             layers,
+diff --git a/crates/horizon-client/src/item_render/gecko.rs b/crates/horizon-client/src/item_render/gecko.rs
+new file mode 100644
+index 0000000..2f7c4ff
+--- /dev/null
++++ b/crates/horizon-client/src/item_render/gecko.rs
+@@ -0,0 +1,252 @@
++//! Held GeckoLib models carried by the 0704 pack.
++use super::{Foil, ItemQuad, ItemSink, LayerGeometry, LayerRender, glam_matrix, transform_normal};
++use crate::{
++    hud::Rect,
++    mobs::gecko::{
++        anim::{self, AnimationFile, BoneSample},
++        geo::{self, GeoPart},
++        molang::MolangContext,
++    },
++};
++use glam::{EulerRot, Mat4, Quat, Vec3};
++use horizon_assets::{
++    item_bake::item_transform_matrix,
++    item_model::{DisplayContext, FoilType, LevelState, OwnerState},
++    model::{CuboidModel, DISPLAY_CONTEXTS, DisplayTransform, ItemTransform},
++};
++use horizon_world::content_view;
++use std::{
++    collections::HashMap,
++    path::Path,
++    sync::{Arc, atomic::{AtomicBool, Ordering}},
++};
++
++const ITEMS: [(&str, &str); 3] = [
++    ("mowziesmobs:earthrend_gauntlet", "earthrend_gauntlet_in_hand"),
++    ("mowziesmobs:sculptor_staff", "sculptor_staff_in_hand"),
++    ("ars_nouveau:enchanters_gauntlet", "enchanters_gauntlet"),
++];
++
++pub(super) struct Model {
++    transforms: [Option<ItemTransform>; 9],
++    parts: Vec<GeoPart>,
++    clips: Option<AnimationFile>,
++    texture: String,
++    extents: Arc<Vec<Vec3>>,
++    traced: AtomicBool,
++}
++
++pub(super) fn load(root: &Path) -> HashMap<&'static str, Arc<Model>> {
++    ITEMS.into_iter().filter_map(|(id, display)| {
++            let (namespace, name) = id.split_once(':')?;
++            let dir = root.join("assets").join(namespace);
++            let read = |name: &str| content_view::read_to_string(dir.join(name)).ok();
++            let parts = geo::parse_geo(&read(&format!("geo/{name}.geo.json"))?).ok()?.roots;
++            let display = CuboidModel::from_json(&read(&format!("models/item/{display}.json"))?).ok()?;
++            let transforms = display.display?.contexts.map(|transform| match transform {
++                DisplayTransform::Explicit(value) => value,
++                DisplayTransform::Inherit => None,
++            });
++            if !content_view::is_file(&dir.join(format!("textures/item/{name}.png"))) {
++                return None;
++            }
++            let clips = read(&format!("animations/{name}.animation.json"))
++                .and_then(|json| anim::parse_animations(&json).ok());
++            let mut extents = Vec::new();
++            for part in &parts {
++                visit(part, BASE, &HashMap::new(), &mut |_, positions, _| extents.extend(positions));
++            }
++            if extents.is_empty() {
++                return None;
++            }
++            Some((id, Arc::new(Model {
++                transforms, parts, clips, texture: format!("{namespace}:item/{name}"),
++                extents: Arc::new(extents),
++                traced: AtomicBool::new(false),
++            })))
++        })
++        .collect()
++}
++
++// Imported Gecko models use downward Y and pixel units. The item
++// pipeline expects upward Y and centers model coordinates at half a block.
++const BASE: Mat4 = Mat4::from_cols(
++    glam::Vec4::new(1.0, 0.0, 0.0, 0.0),
++    glam::Vec4::new(0.0, -1.0, 0.0, 0.0),
++    glam::Vec4::new(0.0, 0.0, 1.0, 0.0),
++    glam::Vec4::new(0.5, 0.5, 0.5, 1.0),
++);
++
++impl Model {
++    pub(super) fn supports(&self, display: DisplayContext) -> bool {
++        matches!(
++            display,
++            DisplayContext::FirstPersonRightHand | DisplayContext::FirstPersonLeftHand
++                | DisplayContext::ThirdPersonRightHand | DisplayContext::ThirdPersonLeftHand
++        )
++    }
++
++    pub(super) fn animated(&self) -> bool {
++        self.clips.is_some()
++    }
++
++    pub(super) fn layer(
++        self: &Arc<Self>,
++        display: DisplayContext,
++        owner: Option<&OwnerState>,
++        level: Option<&LevelState>,
++        foil: FoilType,
++    ) -> LayerRender {
++        let transform = DISPLAY_CONTEXTS.iter().position(|name| *name == display.name())
++            .and_then(|index| self.transforms[index].as_ref());
++        let matrix = glam_matrix(&item_transform_matrix(transform, display.left_hand()));
++        let draw = Draw {
++            model: self.clone(),
++            age_seconds: level.map_or(0.0, |l| l.game_time.max(0) as f32 / 20.0),
++            use_seconds: owner.filter(|o| o.using_this_item)
++                .map(|o| o.use_duration.saturating_sub(o.use_item_remaining_ticks).max(0) as f32 / 20.0),
++        };
++        LayerRender {
++            geometry: LayerGeometry::Gecko(draw),
++            tints: Vec::new(),
++            foil,
++            matrix,
++            particle: self.texture.clone(),
++            uses_block_light: true,
++            extents: self.extents.clone(),
++        }
++    }
++}
++
++#[derive(Clone)]
++pub struct Draw {
++    model: Arc<Model>,
++    age_seconds: f32,
++    use_seconds: Option<f32>,
++}
++
++impl std::fmt::Debug for Draw {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("GeckoItem").field("texture", &self.model.texture).finish()
++    }
++}
++
++struct ItemQueries(f32);
++
++impl MolangContext for ItemQueries {
++    fn query(&self, name: &str) -> f32 {
++        if name == "query.life_time" { self.0 } else { 0.0 }
++    }
++}
++
++impl Draw {
++    pub(super) fn submit(
++        &self, sprites: &HashMap<String, Rect>, display: DisplayContext, pose: Mat4,
++        foil: FoilType, sink: &mut dyn ItemSink,
++    ) -> bool {
++        let Some(rect) = sprites.get(&self.model.texture) else { return false };
++        let bones = self.model.clips.as_ref().and_then(|file| {
++            self.use_seconds.and_then(|seconds| file.clips.get("open").map(|clip| (clip, seconds)))
++                .or_else(|| file.clips.get("idle").map(|clip| (clip, self.age_seconds)))
++        }).map_or_else(HashMap::new, |(clip, seconds)| {
++            clip.sample(seconds, &ItemQueries(self.age_seconds)).into_iter().collect()
++        });
++        let mut quads = 0;
++        for part in &self.model.parts {
++            visit(part, pose * BASE, &bones, &mut |normal, mut pos, mut uv| {
++                // Y reflection reverses the source geometry winding.
++                pos.swap(1, 3);
++                uv.swap(1, 3);
++                quads += 1;
++                sink.quad(ItemQuad {
++                    pos,
++                    uv: uv.map(|[u, v]| [rect.u0 + u * (rect.u1 - rect.u0), rect.v0 + v * (rect.v1 - rect.v0)]),
++                    foil_uv: uv,
++                    normal,
++                    color: 0xFFFF_FFFF,
++                    foil: if foil == FoilType::None { Foil::None } else { Foil::Standard },
++                    light_emission: 0,
++                    cull_back: true,
++                    translucent: false,
++                });
++            });
++        }
++        if quads > 0 && crate::mobs::gecko::trace_enabled()
++            && !self.model.traced.swap(true, Ordering::Relaxed)
++        {
++            log::info!("gecko_held_item {}", serde_json::json!({
++                "texture": self.model.texture, "display": display.name(),
++                "quads": quads, "posed_bones": bones.len(),
++            }));
++        }
++        quads > 0
++    }
++}
++
++fn visit(
++    part: &GeoPart,
++    parent: Mat4,
++    bones: &HashMap<String, BoneSample>,
++    submit: &mut impl FnMut(Vec3, [Vec3; 4], [[f32; 2]; 4]),
++) {
++    let [x, y, z, rx, ry, rz, sx, sy, sz] = part.pose;
++    let sample = bones.get(&part.name).copied().unwrap_or_default();
++    let [dx, dy, dz] = sample.position;
++    let [ax, ay, az] = sample.rotation_deg.map(f32::to_radians);
++    let matrix = parent * Mat4::from_scale_rotation_translation(
++        Vec3::new(sx, sy, sz) * Vec3::from(sample.scale),
++        Quat::from_euler(EulerRot::ZYX, rz - az, ry + ay, rx - ax),
++        Vec3::new(x + dx, y - dy, z + dz) / 16.0,
++    );
++    for polygon in &part.polygons {
++        submit(
++            transform_normal(matrix, Vec3::from(polygon.normal)),
++            polygon.vertices.map(|[x, y, z, _, _]| matrix.transform_point3(Vec3::new(x, y, z) / 16.0)),
++            polygon.vertices.map(|[_, _, _, u, v]| [u, v]),
++        );
++    }
++    for child in &part.children {
++        visit(child, matrix, bones, submit);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn held_gecko_part_transforms_mesh_and_uses_atlas_uv() {
++        let root = geo::parse_geo(r#"{"minecraft:geometry":[{"description":{
++            "texture_width":16,"texture_height":16},"bones":[{"name":"hand","pivot":[0,0,0],
++            "cubes":[{"origin":[0,0,0],"size":[4,4,4],"uv":[0,0]}]}]}]}"#).unwrap().roots;
++        let clip = anim::parse_animations(r#"{"animations":{"open":{"animation_length":1,
++          "bones":{"hand":{"position":[8,0,0]}}}}}"#).unwrap();
++        let draw = Draw {
++            model: Arc::new(Model {
++                transforms: std::array::from_fn(|_| None),
++                parts: root,
++                clips: Some(clip),
++                texture: "test:item/hand".into(),
++                extents: Arc::new(Vec::new()),
++                traced: AtomicBool::new(false),
++            }),
++            age_seconds: 0.0, use_seconds: None,
++        };
++        let sprites = HashMap::from([("test:item/hand".into(), Rect {
++            u0: 0.3, v0: 0.2, u1: 0.7, v1: 0.8, w: 16, h: 16,
++        })]);
++        let mut base = Vec::new();
++        let mut posed = Vec::new();
++        let display = DisplayContext::FirstPersonRightHand;
++        assert!(draw.submit(&sprites, display, Mat4::IDENTITY, FoilType::None, &mut base));
++        Draw { use_seconds: Some(0.2), ..draw }
++            .submit(&sprites, display, Mat4::IDENTITY, FoilType::None, &mut posed);
++        assert_eq!(base.len(), 6);
++        assert!(base.iter().zip(posed).all(|(a, b)| {
++            a.uv == b.uv && a.pos.iter().zip(b.pos).all(|(a, b)| (b - *a).abs_diff_eq(Vec3::X / 2.0, 0.001))
++        }));
++        assert!(base.iter().flat_map(|q| q.uv).all(|[u, v]| {
++            (0.3..=0.7).contains(&u) && (0.2..=0.8).contains(&v)
++        }));
++    }
++}
 diff --git a/crates/horizon-client/src/item_render/gui.rs b/crates/horizon-client/src/item_render/gui.rs
 index 1ae908d..dbe63a6 100644
 --- a/crates/horizon-client/src/item_render/gui.rs
@@ -10415,10 +11203,18 @@ index 26164a8..9dd8e15 100644
                  let Some(tag) = tag else {
                      continue;
 diff --git a/crates/horizon-client/src/lib.rs b/crates/horizon-client/src/lib.rs
-index 62a203c..5cad15f 100644
+index 62a203c..53fc546 100644
 --- a/crates/horizon-client/src/lib.rs
 +++ b/crates/horizon-client/src/lib.rs
-@@ -80,6 +80,7 @@ pub mod merchant;
+@@ -60,6 +60,7 @@ pub mod friends_screen;
+ pub mod furnace;
+ pub mod game_mode_switcher;
+ pub mod game_rules_screen;
++pub mod gecko_blocks;
+ pub mod gizmos;
+ pub mod gossip;
+ pub mod health;
+@@ -80,6 +81,7 @@ pub mod merchant;
  pub mod mobs;
  pub mod mod_content;
  pub mod modsync;
@@ -12030,7 +12826,7 @@ index ef0b9b3..46d3f43 100644
          name: bone.name.clone(),
          pose: pose(bone.pivot, parent_pivot, bone.rotation),
 diff --git a/crates/horizon-client/src/mobs/gecko/mod.rs b/crates/horizon-client/src/mobs/gecko/mod.rs
-index e3d34ad..3050832 100644
+index e3d34ad..81fcfef 100644
 --- a/crates/horizon-client/src/mobs/gecko/mod.rs
 +++ b/crates/horizon-client/src/mobs/gecko/mod.rs
 @@ -5,9 +5,14 @@
@@ -12359,8 +13155,21 @@ index e3d34ad..3050832 100644
  fn find_bone(part: &Part, name: &str) -> Option<String> {
      if part.name.eq_ignore_ascii_case(name) {
          return Some(part.name.clone());
-@@ -412,6 +555,16 @@ pub fn mob_type(template: &MobType, id: &str) -> Option<MobType> {
+@@ -410,15 +553,36 @@ fn find_bone(part: &Part, name: &str) -> Option<String> {
+ /// its size and physics stand in until the server's entity data says more).
+ pub fn mob_type(template: &MobType, id: &str) -> Option<MobType> {
      let mob = mob(id)?;
++    Some(type_for_model(template, id, &mob))
++}
++
++/// Prefer a carried Gecko model over a static dump when the mob has named triggers.
++pub fn triggerable_mob_type(template: &MobType, id: &str) -> Option<MobType> {
++    let mob = mob(id)?;
++    let profile = mob.profile.as_ref()?;
++    profile.has_triggers().then(|| type_for_model(template, id, &mob))
++}
++
++fn type_for_model(template: &MobType, id: &str, mob: &GeckoMob) -> MobType {
      let mut kind = template.clone();
      kind.id = id.into();
 +    if let Some((width, height, eye_height)) = mob.bounds {
@@ -12376,7 +13185,15 @@ index e3d34ad..3050832 100644
      kind.model = mob.model.clone();
      kind.layers = HashMap::new();
      kind.texture = mob.texture.clone();
-@@ -439,19 +592,31 @@ pub fn animate_with_lod(
+     kind.anim = Anim::Gecko;
+     kind.sounds = [""; 3];
+     kind.step_sound = None;
+-    Some(kind)
++    kind
+ }
+ 
+ /// Poses a GeckoLib mob for this frame: the clip its controller picks (attack,
+@@ -439,19 +603,31 @@ pub fn animate_with_lod(
      let Some(mob) = mob(&m.kind.id) else {
          return;
      };
@@ -12420,7 +13237,7 @@ index e3d34ad..3050832 100644
          }
      }
      if let Some(head) = &mob.head {
-@@ -459,11 +624,134 @@ pub fn animate_with_lod(
+@@ -459,11 +635,146 @@ pub fn animate_with_lod(
          pose[3] += s.x_rot.to_radians();
          pose[4] += s.y_rot.to_radians();
      }
@@ -12493,14 +13310,26 @@ index e3d34ad..3050832 100644
 +
 +/// Dispatch a local renderer trigger from an explicit gameplay adapter.
 +pub fn trigger(mob: &Mob, controller: &str, trigger: &str) -> bool {
++    trigger_entity(mob, Some(controller), trigger)
++}
++
++/// A controller-less server trigger uses the first matching controller.
++pub fn trigger_entity(mob: &Mob, controller: Option<&str>, trigger: &str) -> bool {
 +    self::mob(&mob.kind.id)
-+        .and_then(|model| model.profile.as_ref().map(|p| profiles::trigger(mob.id, p, controller, trigger)))
++        .and_then(|model| model.profile.as_ref()
++            .map(|p| profiles::trigger_entity(mob.id, p, controller, trigger)))
 +        .unwrap_or(false)
 +}
 +
 +pub fn stop_trigger(mob: &Mob, controller: &str) -> bool {
++    stop_entity_trigger(mob, Some(controller), None)
++}
++
++/// Stop a matching server trigger, leaving other active controllers alone.
++pub fn stop_entity_trigger(mob: &Mob, controller: Option<&str>, trigger: Option<&str>) -> bool {
 +    self::mob(&mob.kind.id)
-+        .and_then(|model| model.profile.as_ref().map(|p| profiles::stop_trigger(mob.id, p, controller)))
++        .and_then(|model| model.profile.as_ref()
++            .map(|p| profiles::stop_entity_trigger(mob.id, p, controller, trigger)))
 +        .unwrap_or(false)
 +}
 +
@@ -12555,7 +13384,7 @@ index e3d34ad..3050832 100644
  
      #[test]
      fn gecko_index_cache_roundtrip_portable_across_roots() {
-@@ -566,4 +854,52 @@ mod tests {
+@@ -566,4 +877,52 @@ mod tests {
          let _ = fs::remove_dir_all(&root1);
          let _ = fs::remove_dir_all(&root2);
      }
@@ -14578,10 +15407,10 @@ index 0000000..a345a83
 +}
 diff --git a/crates/horizon-client/src/mobs/gecko/profiles.rs b/crates/horizon-client/src/mobs/gecko/profiles.rs
 new file mode 100644
-index 0000000..01284f3
+index 0000000..4d65a17
 --- /dev/null
 +++ b/crates/horizon-client/src/mobs/gecko/profiles.rs
-@@ -0,0 +1,943 @@
+@@ -0,0 +1,1011 @@
 +//! Data-driven Gecko animation controllers for carried mob content.
 +#[path = "profiles_builtin.rs"]
 +mod builtin;
@@ -14739,6 +15568,10 @@ index 0000000..01284f3
 +}
 +
 +impl Profile {
++    pub(super) fn has_triggers(&self) -> bool {
++        self.controllers.iter().any(|controller| !controller.triggers.is_empty())
++    }
++
 +    pub(super) fn has_death(&self) -> bool {
 +        self.controllers
 +            .iter()
@@ -15321,11 +16154,18 @@ index 0000000..01284f3
 +}
 +
 +/// Start or replay a named trigger. The request takes effect on the next sample.
-+pub(super) fn trigger(id: u32, profile: &Profile, controller: &str, trigger: &str) -> bool {
++pub(super) fn trigger_entity(
++    id: u32,
++    profile: &Profile,
++    controller: Option<&str>,
++    trigger: &str,
++) -> bool {
 +    let Some(index) = profile
 +        .controllers
 +        .iter()
-+        .position(|config| config.name == controller && config.triggers.contains_key(trigger))
++        .position(|config| {
++            controller.is_none_or(|name| config.name == name) && config.triggers.contains_key(trigger)
++        })
 +    else {
 +        return false;
 +    };
@@ -15336,23 +16176,35 @@ index 0000000..01284f3
 +    true
 +}
 +
-+pub(super) fn stop_trigger(id: u32, profile: &Profile, controller: &str) -> bool {
-+    let Some(index) = profile.controllers.iter().position(|config| config.name == controller) else {
-+        return false;
-+    };
++pub(super) fn stop_entity_trigger(
++    id: u32,
++    profile: &Profile,
++    controller: Option<&str>,
++    trigger: Option<&str>,
++) -> bool {
 +    let mut entities = locked(&ENTITIES);
 +    let Some(state) = entities.get_mut(&id).filter(|state| state.serial == profile.serial) else {
 +        return false;
 +    };
-+    let controller = &mut state.controllers[index];
-+    if !matches!(&controller.pending, Some(TriggerCommand::Start(_)))
-+        && !controller.playback.as_ref().is_some_and(|p| matches!(&p.source, Source::Trigger(_)))
-+    {
-+        return false;
++    for (state_controller, config) in state.controllers.iter_mut().zip(&profile.controllers) {
++        if controller.is_some_and(|name| config.name != name) {
++            continue;
++        }
++        let playing = match &state_controller.pending {
++            Some(TriggerCommand::Start(name)) => Some(name),
++            Some(TriggerCommand::Stop) => None,
++            None => state_controller.playback.as_ref().and_then(|playback| match &playback.source {
++                Source::Trigger(name) => Some(name),
++                Source::Rule(_) => None,
++            }),
++        };
++        if playing.is_some_and(|name| trigger.is_none_or(|trigger| name == trigger)) {
++            state_controller.pending = Some(TriggerCommand::Stop);
++            state.cached = None;
++            return true;
++        }
 +    }
-+    controller.pending = Some(TriggerCommand::Stop);
-+    state.cached = None;
-+    true
++    false
 +}
 +
 +pub(super) fn forget(id: u32) {
@@ -15418,7 +16270,7 @@ index 0000000..01284f3
 +            "triggers":{"spell":[{"clip":"ready","speed":2},{"clip":"cast","mode":"once"}]}}]"#);
 +        let id = 77_123_456;
 +        let other_id = id + 1;
-+        assert!(trigger(id, &profile, "upper", "spell"));
++        assert!(trigger_entity(id, &profile, Some("upper"), "spell"));
 +        let first = pose(id, &profile, &file, &at(10.0));
 +        assert_eq!(first.active[0].clip, "ready");
 +        assert_eq!(first.events[0].from_seconds, None);
@@ -15434,16 +16286,61 @@ index 0000000..01284f3
 +        let ended = pose(id, &profile, &file, &at(30.0));
 +        assert!(ended.active.is_empty());
 +        assert_eq!(ended.events[0].to_seconds, 0.5);
-+        assert!(trigger(id, &profile, "upper", "spell"));
++        assert!(trigger_entity(id, &profile, Some("upper"), "spell"));
 +        assert_eq!(pose(id, &profile, &file, &at(31.0)).active[0].clip, "ready");
-+        assert!(trigger(id, &profile, "upper", "spell"));
++        assert!(trigger_entity(id, &profile, Some("upper"), "spell"));
 +        assert_eq!(pose(id, &profile, &file, &at(31.0)).events[0].from_seconds, None);
-+        assert!(stop_trigger(id, &profile, "upper"));
++        assert!(stop_entity_trigger(id, &profile, Some("upper"), None));
 +        assert!(pose(id, &profile, &file, &at(31.0)).active.is_empty());
 +        forget(id);
 +        assert!(pose(id, &profile, &file, &at(33.0)).active.is_empty());
 +        forget(id);
 +        forget(other_id);
++    }
++
++    #[test]
++    fn entity_trigger_packets_select_and_stop_only_matching_controllers() {
++        use crate::net::gecko_payload::{EntityAnimation, Operation};
++        use horizon_protocol::buf::Writer;
++
++        let file = parse_animations(r#"{"animations":{
++            "wave":{"animation_length":1},"look":{"animation_length":1}
++        }}"#).unwrap();
++        let profile = configured(&file, r#"[
++            {"name":"body","triggers":{"wave":[{"clip":"wave","mode":"loop"}]}},
++            {"name":"overlay","triggers":{
++                "wave":[{"clip":"wave","mode":"loop"}],
++                "look":[{"clip":"look","mode":"loop"}]
++            }}
++        ]"#);
++        let id = 77_123_460;
++        let send = |stop, controller, animation| {
++            let mut bytes = Writer::new();
++            bytes.varint(id as i32);
++            bytes.bool(false);
++            bytes.string(controller);
++            bytes.string(animation);
++            let name = if stop { "geckolib:stop_triggered_entity_anim" } else { "geckolib:entity_anim_trigger" };
++            let event = EntityAnimation::decode(name, &bytes.data).unwrap();
++            let controller = event.controller.as_deref();
++            match &event.operation {
++                Operation::Start(name) => trigger_entity(event.id, &profile, controller, name),
++                Operation::Stop(name) => stop_entity_trigger(event.id, &profile, controller, name.as_deref()),
++            }
++        };
++        assert!(send(false, "", "wave"));
++        assert_eq!(pose(id, &profile, &file, &at(10.0)).active[0].controller, "body");
++        assert!(send(false, "overlay", "look"));
++        assert!(!send(true, "overlay", "wave"));
++        assert_eq!(pose(id, &profile, &file, &at(10.0)).active.len(), 2);
++        assert!(send(true, "", "wave"));
++        let frame = pose(id, &profile, &file, &at(10.0));
++        assert_eq!(frame.active.len(), 1);
++        assert_eq!(frame.active[0].controller, "overlay");
++        assert!(send(true, "overlay", ""));
++        assert!(pose(id, &profile, &file, &at(10.0)).active.is_empty());
++        assert!(!send(false, "missing", "wave"));
++        forget(id);
 +    }
 +
 +    #[test]
@@ -17359,7 +18256,7 @@ index c1c77ae..e86cf20 100644
          light,
          data,
 diff --git a/crates/horizon-client/src/mod_content.rs b/crates/horizon-client/src/mod_content.rs
-index f8dbe34..a299ec5 100644
+index f8dbe34..41abc90 100644
 --- a/crates/horizon-client/src/mod_content.rs
 +++ b/crates/horizon-client/src/mod_content.rs
 @@ -36,6 +36,23 @@ mod reuse;
@@ -17386,7 +18283,15 @@ index f8dbe34..a299ec5 100644
  /// A content mod to put in the root: its id and content.
  pub struct ContentMod {
      pub id: String,
-@@ -309,6 +326,7 @@ enum Rows {
+@@ -249,6 +266,7 @@ impl Rename {
+ struct NewBlock<'a> {
+     decl: &'a Block,
+     rename: Rename,
++    gecko_model: bool,
+     /// The template's item, if it has one.
+     item: Option<String>,
+     /// False when its shipped model hides less than its template: no opaque
+@@ -309,6 +327,7 @@ enum Rows {
  struct Plan<'a> {
      blocks: Vec<NewBlock<'a>>,
      items: Vec<NewItem>,
@@ -17394,7 +18299,7 @@ index f8dbe34..a299ec5 100644
      /// Vanilla's state count (the tables' length before).
      states: usize,
      /// Each vanilla block's default state.
-@@ -349,6 +367,13 @@ fn read_json(path: &Path) -> Result<J> {
+@@ -349,6 +368,13 @@ fn read_json(path: &Path) -> Result<J> {
  }
  
  impl<'a> Plan<'a> {
@@ -17408,7 +18313,17 @@ index f8dbe34..a299ec5 100644
      /// The plan, with the blocks of the server's state table at
      /// `server_table` that no mod declares after the declared ones.
      fn new(base: &Path, mods: &'a [ContentMod], server_table: Option<&Path>) -> Result<Self> {
-@@ -534,9 +559,21 @@ impl<'a> Plan<'a> {
+@@ -422,6 +448,9 @@ impl<'a> Plan<'a> {
+                 blocks.push(NewBlock {
+                     decl,
+                     rename,
++                    gecko_model: crate::gecko_blocks::has_render_assets(&decl.id, |path| {
++                        m.content.file(path).ok()
++                    }),
+                     item: None,
+                     opaque_cube,
+                     open_collision,
+@@ -534,9 +563,21 @@ impl<'a> Plan<'a> {
          // Block items and standalone items share the same registry. Sort
          // them together by mod ID and entry name before assigning IDs.
          items.sort_by(|a, b| a.rename.to.cmp(&b.rename.to));
@@ -17430,17 +18345,21 @@ index f8dbe34..a299ec5 100644
              states: names.len(),
              defaults,
              sounds,
-@@ -679,6 +716,9 @@ impl<'a> Plan<'a> {
+@@ -679,6 +720,13 @@ impl<'a> Plan<'a> {
  
      /// The declared properties, on a gameplay row.
      fn override_gameplay(&self, b: &NewBlock, row: &mut J) {
 +        if create_block_entity_type(&b.decl.id).is_some() {
 +            row.set("block_entity", J::Bool(true));
 +        }
++        if b.gecko_model {
++            row.set("block_entity", J::Bool(true));
++            row.set("render_shape", J::Str("ENTITYBLOCK_ANIMATED".into()));
++        }
          let p = &b.decl.properties;
          if let Some(v) = p.hardness {
              row.set("hardness", J::f64(v as f64));
-@@ -884,18 +924,32 @@ impl<'a> Plan<'a> {
+@@ -884,18 +932,32 @@ impl<'a> Plan<'a> {
              }
              "items.json" => self.items(doc, true)?,
              "registries.json" => {
@@ -17475,7 +18394,7 @@ index f8dbe34..a299ec5 100644
                      let Some(J::Obj(entries)) =
                          doc.get_mut(registry).and_then(|r| r.get_mut("entries"))
                      else {
-@@ -940,6 +994,9 @@ impl<'a> Plan<'a> {
+@@ -940,6 +1002,9 @@ impl<'a> Plan<'a> {
                  if let Some(J::Arr(ids)) = doc.at("by_registry/minecraft:block/ids") {
                      ids.extend(new_blocks());
                  }
@@ -17485,7 +18404,7 @@ index f8dbe34..a299ec5 100644
              }
              "mob-data.json" => {}
              "worldgen/block_flags.json" => states(doc, "", false, Rows::Other)?,
-@@ -2509,7 +2566,23 @@ pub fn build_with_server(
+@@ -2509,7 +2574,23 @@ pub fn build_with_server(
          .collect();
      namespaces.sort();
      overlay.write(MARKER, &serde_json::to_vec(&namespaces)?)?;
@@ -17510,7 +18429,7 @@ index f8dbe34..a299ec5 100644
          overlay.write(crate::content_identity::MARKER, b"1")?;
      }
      overlay.write(WARNINGS, warnings.join("\n").as_bytes())?;
-@@ -2673,6 +2746,7 @@ pub fn resource_root(base: &Path, mods: &[ContentMod], cache: &Path) -> Result<P
+@@ -2673,6 +2754,7 @@ pub fn resource_root(base: &Path, mods: &[ContentMod], cache: &Path) -> Result<P
      let pending = out.join(format!("{STAMP}.{}.tmp", std::process::id()));
      fs::write(&pending, stamp)?;
      fs::rename(&pending, out.join(STAMP))?;
@@ -17620,10 +18539,18 @@ index 504f2c1..d8d22a9 100644
  fn declared_non_cube_and_cutout_blocks_do_not_occlude_neighbors() {
      let scratch = std::env::temp_dir().join(format!(
 diff --git a/crates/horizon-client/src/net.rs b/crates/horizon-client/src/net.rs
-index 74e6f55..f2bd271 100644
+index 74e6f55..a824b01 100644
 --- a/crates/horizon-client/src/net.rs
 +++ b/crates/horizon-client/src/net.rs
-@@ -162,6 +162,7 @@ pub enum Event {
+@@ -6,6 +6,7 @@
+ //! Online-mode servers need the Microsoft account the launcher signed in
+ //! (crate::auth): the login joins the server through the session service and
+ //! encrypts the connection (ClientHandshakePacketListenerImpl.handleHello).
++pub mod gecko_payload;
+ pub mod probe;
+ 
+ use crate::auth::AuthSession;
+@@ -162,6 +163,7 @@ pub enum Event {
      /// NeoForge advertised Sable's clientbound play channels.
      SableNegotiated,
      SteeringWheelSupport(bool),
@@ -17631,7 +18558,7 @@ index 74e6f55..f2bd271 100644
      HomeostaticTemperature(crate::homeostatic::Temperature),
      Sable(Box<crate::sable::Packet>),
      SableEntity(Box<play::Clientbound>, bool),
-@@ -959,7 +960,11 @@ fn receive_play(
+@@ -959,7 +961,11 @@ fn receive_play(
          // A move here can precede the local player's first ClientTickEnd and get it kicked.
          if !register_sent && !reader.is_memory() {
              register_sent = true;
@@ -17644,16 +18571,17 @@ index 74e6f55..f2bd271 100644
              let body = play::Serverbound::CustomPayload(cfg::CustomPayload {
                  channel: "minecraft:register".into(),
                  data: channels.into_bytes(),
-@@ -1225,7 +1230,7 @@ fn receive_play(
+@@ -1225,7 +1231,8 @@ fn receive_play(
                          | ADVANCED_OPEN_SCREEN_CHANNEL
                          | ADVANCED_CONTAINER_DATA_CHANNEL
                          | CONTRAPTION_STALL_CHANNEL
 -                ) || is_mod_menu_channel(&p.channel)
 +                ) || p.channel == crate::jei::RESULT || is_mod_menu_channel(&p.channel)
++                    || (probed_protocol == Some(767) && gecko_payload::is_entity_channel(&p.channel))
                      || (p.channel == CBC_ANIMATE_CHANNEL
                          && matches!(
                              p.data.first(),
-@@ -1351,6 +1356,7 @@ fn configure(
+@@ -1351,6 +1358,7 @@ fn configure(
      let mut registries = Dynamic::default();
      let mut sable_negotiated = false;
      let mut wheel_channel = false;
@@ -17661,7 +18589,7 @@ index 74e6f55..f2bd271 100644
      let mut empty_neoforge_query = false;
      let reply = |p: cfg::Serverbound| -> Result<(), String> {
          let mut body = p.encode();
-@@ -1478,6 +1484,10 @@ fn configure(
+@@ -1478,6 +1486,10 @@ fn configure(
                              let _ = buf_ext::read_varint_at(q, &mut pos);
                          }
                          wheel_channel |= q.get(pos).is_some() && id == STEERING_WHEEL_CHANNEL;
@@ -17672,7 +18600,7 @@ index 74e6f55..f2bd271 100644
                          if q.get(pos).is_some()
                              && version == "1"
                              && crate::sable::is_clientbound(&id)
-@@ -1710,6 +1720,9 @@ fn configure(
+@@ -1710,6 +1722,9 @@ fn configure(
                  }
                  configuring.store(false, Ordering::Relaxed);
                  if probed == Some(767) {
@@ -17682,7 +18610,7 @@ index 74e6f55..f2bd271 100644
                      let _ = send.send(Event::SteeringWheelSupport(steering_wheel_transport(
                          wheel_channel,
                          empty_neoforge_query,
-@@ -1731,6 +1744,10 @@ fn steering_wheel_transport(advertised: bool, empty_neoforge_query: bool) -> boo
+@@ -1731,6 +1746,10 @@ fn steering_wheel_transport(advertised: bool, empty_neoforge_query: bool) -> boo
      advertised || empty_neoforge_query
  }
  
@@ -17693,7 +18621,7 @@ index 74e6f55..f2bd271 100644
  fn receive_brand(payload: &cfg::CustomPayload, send: &dyn EventSender) {
      if payload.channel == "minecraft:brand"
          && let Ok(brand) = horizon_protocol::buf::Reader::new(&payload.data).string(32767)
-@@ -1821,18 +1838,15 @@ fn probe_server_version(address: &str) -> Option<(i32, String)> {
+@@ -1821,18 +1840,15 @@ fn probe_server_version(address: &str) -> Option<(i32, String)> {
      // при неудачной пробе сервер кикает "Incompatible client". Три попытки,
      // затем последний известный ответ этого сервера.
      let file = std::path::Path::new(PROBED_VERSIONS);
@@ -17715,6 +18643,144 @@ index 74e6f55..f2bd271 100644
          }
      }
      let remembered = std::fs::read_to_string(file)
+diff --git a/crates/horizon-client/src/net/gecko_payload.rs b/crates/horizon-client/src/net/gecko_payload.rs
+new file mode 100644
+index 0000000..3169a60
+--- /dev/null
++++ b/crates/horizon-client/src/net/gecko_payload.rs
+@@ -0,0 +1,132 @@
++//! Named entity animation payloads used by GeckoLib 4.9.3 for NeoForge 1.21.1.
++use horizon_protocol::buf::Reader;
++
++const START: &str = "geckolib:entity_anim_trigger";
++const STOP: &str = "geckolib:stop_triggered_entity_anim";
++const MAX_NAME_BYTES: usize = 128;
++
++pub fn is_entity_channel(channel: &str) -> bool {
++    matches!(channel, START | STOP)
++}
++
++#[derive(Debug, PartialEq, Eq)]
++pub struct EntityAnimation {
++    pub id: u32,
++    pub controller: Option<String>,
++    pub operation: Operation,
++}
++
++#[derive(Debug, PartialEq, Eq)]
++pub enum Operation {
++    Start(String),
++    Stop(Option<String>),
++}
++
++impl EntityAnimation {
++    pub fn decode(channel: &str, bytes: &[u8]) -> Option<Self> {
++        if !is_entity_channel(channel) {
++            return None;
++        }
++        let mut reader = Reader::new(bytes);
++        let id = u32::try_from(reader.varint().ok()?).ok()?;
++        // The replaced-entity variant addresses Java renderers registered for
++        // vanilla types. This adapter addresses regular Gecko entities.
++        if reader.bool().ok()? {
++            return None;
++        }
++        let controller = name(&mut reader)?;
++        let animation = name(&mut reader)?;
++        if reader.remaining() != 0 {
++            return None;
++        }
++        let operation = if channel == START {
++            Operation::Start(animation?)
++        } else {
++            Operation::Stop(animation)
++        };
++        Some(Self { id, controller, operation })
++    }
++}
++
++fn name(reader: &mut Reader<'_>) -> Option<Option<String>> {
++    let len = reader.count(MAX_NAME_BYTES).ok()?;
++    let value = std::str::from_utf8(reader.bytes(len).ok()?).ok()?;
++    if value.chars().any(char::is_control) {
++        return None;
++    }
++    Some((!value.is_empty()).then(|| value.to_owned()))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use horizon_protocol::{buf::Writer, packets::play::Clientbound, translation::p767};
++
++    fn packet(id: i32, replaced: bool, controller: &str, animation: &str) -> Vec<u8> {
++        let mut packet = Writer::new();
++        packet.varint(id);
++        packet.bool(replaced);
++        packet.string(controller);
++        packet.string(animation);
++        packet.data
++    }
++
++    #[test]
++    fn translated_v767_payload_keeps_the_entity_and_named_trigger() {
++        // Entity #300, normal renderer, controller "body", trigger "wave".
++        let bytes = b"\xac\x02\x00\x04body\x04wave";
++        let mut wire = Writer::new();
++        wire.string(START);
++        wire.bytes(bytes);
++        let translation = p767::translation();
++        let id = (translation.ingress)(25);
++        let body = (translation.ingress_body)(id, &wire.data);
++        let payload = Clientbound::decode(id, body.as_deref().unwrap_or(&wire.data)).unwrap();
++        let Clientbound::CustomPayload(payload) = payload else {
++            panic!("protocol 767 custom payload did not survive translation");
++        };
++        assert_eq!(
++            EntityAnimation::decode(&payload.channel, &payload.data),
++            Some(EntityAnimation {
++                id: 300,
++                controller: Some("body".into()),
++                operation: Operation::Start("wave".into()),
++            }),
++        );
++    }
++
++    #[test]
++    fn empty_names_select_an_available_controller_or_active_trigger() {
++        assert_eq!(
++            EntityAnimation::decode(START, &packet(7, false, "", "wave")),
++            Some(EntityAnimation { id: 7, controller: None, operation: Operation::Start("wave".into()) }),
++        );
++        assert_eq!(
++            EntityAnimation::decode(STOP, &packet(7, false, "body", "")),
++            Some(EntityAnimation { id: 7, controller: Some("body".into()), operation: Operation::Stop(None) }),
++        );
++        assert_eq!(
++            EntityAnimation::decode(STOP, &packet(7, false, "", "wave")),
++            Some(EntityAnimation { id: 7, controller: None, operation: Operation::Stop(Some("wave".into())) }),
++        );
++        assert_eq!(EntityAnimation::decode(START, &packet(7, false, "body", "")), None);
++    }
++
++    #[test]
++    fn malformed_or_unsupported_packets_do_not_reach_an_entity() {
++        let mut with_tail = packet(7, false, "body", "wave");
++        with_tail.push(0);
++        for bytes in [
++            packet(-1, false, "body", "wave"),
++            packet(7, true, "body", "wave"),
++            packet(7, false, &"ü".repeat(65), "wave"),
++            packet(7, false, "body", "one\ntwo"),
++            b"\x07\x00\x01\xff\x01a".to_vec(),
++            b"\x07\x00\x01".to_vec(),
++            with_tail,
++        ] {
++            assert_eq!(EntityAnimation::decode(START, &bytes), None);
++        }
++        assert_eq!(EntityAnimation::decode("test:fake", &packet(7, false, "body", "wave")), None);
++    }
++}
 diff --git a/crates/horizon-client/src/projectiles.rs b/crates/horizon-client/src/projectiles.rs
 index f9c01a9..11da840 100644
 --- a/crates/horizon-client/src/projectiles.rs
