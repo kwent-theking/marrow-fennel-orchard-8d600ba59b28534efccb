@@ -278,7 +278,10 @@ def choose_sample(mods: list[Package], registry: Registry, owner: str,
                 tagged = any(v.startswith("#") for v in listed)
                 found.append((not tagged, name, {"recipe": name, "result": result,
                                                  "ingredients": listed, "inputs": inputs}))
-    return min(found, key=lambda row: row[:2])[2] if found else None
+    tagged = [row for row in found if not row[0]]
+    plain = [row for row in found if row[0]]
+    return {"tagged": min(tagged)[2] if tagged else None,
+            "plain": min(plain)[2] if plain else None} if found else None
 
 
 def rewrite(package: Package, changes: dict[str, bytes | None]) -> None:

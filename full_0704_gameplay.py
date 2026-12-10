@@ -183,34 +183,60 @@ def creative_tabs(ctl, wait, evidence, registry, *, screenshot='full-0704-creati
     }
 
 
-def converted_recipe(ctl, wait, home):
-    """Craft the sample Create: Food recipe the prepare pass made loadable."""
-    sample = read_json(home / 'full-0704-recipe-sample.json')
+def converted_recipe(ctl, wait, home, evidence):
+    """Craft the Create: Food samples the prepare pass made loadable: one
+    with tag ingredients and one with item ingredients."""
+    samples = read_json(home / 'full-0704-recipe-sample.json')
+    report = {}
+    for kind in ('tagged', 'plain'):
+        sample = samples.get(kind)
+        if sample is None:
+            continue
+        try:
+            report[kind] = craft_sample(ctl, wait, sample, evidence, kind)
+        except Exception as error:
+            report[kind] = {'sample': sample, 'error': f'{type(error).__name__}: {error}'}
+        finally:
+            for command in (lambda: ctl('close'), lambda: ctl('command', 'clear @s'),
+                            lambda: ctl('command', 'gamemode creative')):
+                try:
+                    command()
+                except ValueError:
+                    pass
+    failed = [kind for kind, row in report.items() if 'error' in row]
+    if failed or not report:
+        raise RuntimeError(f'Converted recipes did not craft: {json.dumps(report)[:1500]}')
+    return report
+
+
+def craft_sample(ctl, wait, sample, evidence, kind):
     for command in ('gamemode survival', 'clear @s', 'effect give @s minecraft:instant_health 1 10'):
         ctl('command', command)
     for item in sample['inputs']:
         ctl('command', f'give @s {item} 1')
-    wait('recipe-inputs', lambda: ctl('inventory'),
+    wait(f'recipe-{kind}-inputs', lambda: ctl('inventory'),
          lambda x: all(x['counts'].get(item, 0) >= 1 for item in sample['inputs']))
     ctl('open-inventory')
-    menu = wait('recipe-inventory', lambda: ctl('menu'),
+    menu = wait(f'recipe-{kind}-inventory', lambda: ctl('menu'),
                 lambda m: m['screen'] == 'inventory'
                 and {s['stack']['item'] for s in m['slots'] if s['slot'] < 36} >= set(sample['inputs']))
     held = {s['stack']['item']: s['slot'] for s in menu['slots'] if s['slot'] < 36}
     for cell, item in enumerate(sample['inputs']):
         ctl('click-slot', held[item])
         ctl('click-slot', 100 + cell)
-    crafted = wait('recipe-result', lambda: ctl('menu'),
-                   lambda m: any(s['slot'] == 200 and s['stack']['item'] == sample['result']
-                                 for s in m['slots']), timeout=10)
+    try:
+        crafted = wait(f'recipe-{kind}-result', lambda: ctl('menu'),
+                       lambda m: any(s['slot'] == 200 and s['stack']['item'] == sample['result']
+                                     for s in m['slots']), timeout=10)
+    except RuntimeError:
+        write_json(evidence / f'full-0704-recipe-{kind}-menu.json', ctl('menu'))
+        ctl('screenshot', evidence / f'full-0704-recipe-{kind}.png', timeout=45)
+        raise
     ctl('click-slot', 200, 'shift')
-    taken = wait('recipe-taken', lambda: ctl('inventory'),
+    taken = wait(f'recipe-{kind}-taken', lambda: ctl('inventory'),
                  lambda x: x['counts'].get(sample['result'], 0) >= 1, timeout=10)
-    ctl('close')
-    ctl('command', 'gamemode creative')
     return {'sample': sample, 'result_slot': next(s for s in crafted['slots'] if s['slot'] == 200),
             'inventory_count': taken['counts'][sample['result']]}
-
 
 def aeronautics_parts(ctl, wait):
     # Preserve the independent bearing placement check.
@@ -379,7 +405,7 @@ def integrated(ctl, wait, home, evidence, log, profile, results):
     if registry is not None:
         results.check('creative_ui', lambda: creative_tabs(ctl, wait, evidence, registry),
                       passed=lambda x: not x['unseen_placeable_namespaces'] and not x['tab_errors'])
-    results.check('converted_mod_recipe', lambda: converted_recipe(ctl, wait, home))
+    results.check('converted_mod_recipe', lambda: converted_recipe(ctl, wait, home, evidence))
     results.check('aeronautics_stock_parts', lambda: aeronautics_parts(ctl, wait))
     results.check('aeronautics_stock_blade', lambda: aeronautics_blade(ctl, wait, (8, 183, 0)))
 
