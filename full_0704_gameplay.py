@@ -292,7 +292,37 @@ def aeronautics_parts(ctl, wait):
     return {'held': result['held'], 'setblock': placement, 'observed_block': observed}
 
 
-def aeronautics_blade(ctl, wait, pos, *, console=None):
+def server_probe(console, evidence, label, *commands, note=None):
+    # Diagnostic only: record what the dedicated server itself sees. A probe never changes a verdict.
+    if console is None:
+        return
+    try:
+        reply = console.reply(*commands)
+    except Exception as error:  # noqa: BLE001
+        reply = f'probe failed: {error!r}'
+    row = {'label': label, 'at': time.time(), 'commands': commands, 'reply': reply, 'note': note}
+    with (evidence / 'full-0704-dedicated-server-probes.jsonl').open('a', encoding='utf-8') as stream:
+        stream.write(json.dumps(row, default=str) + '\n')
+
+
+def runner_facts(evidence, mode):
+    # Diagnostic only: which machine ran this leg.
+    facts = {'cpu_count': os.cpu_count(), 'load_average': os.getloadavg()}
+    try:
+        cpuinfo = Path('/proc/cpuinfo').read_text(encoding='utf-8')
+        facts['cpu_models'] = sorted(set(re.findall(r'^model name\s*:\s*(.+)$', cpuinfo, re.MULTILINE)))
+        meminfo = Path('/proc/meminfo').read_text(encoding='utf-8')
+        facts['mem_total'] = re.search(r'^MemTotal:\s*(.+)$', meminfo, re.MULTILINE)[1]
+    except (OSError, TypeError):
+        pass
+    write_json(evidence / f'full-0704-{mode}-runner.json', facts)
+
+
+def aeronautics_blade(ctl, wait, pos, *, console=None, probe=None):
+    probe = probe or (lambda *_args, **_kwargs: None)
+    block_at = f'data get block {pos[0]} {pos[1]} {pos[2]}'
+    held_by_guest = (f'data get entity {GUEST} SelectedItem', f'data get entity {GUEST} SelectedItemSlot',
+                     f'data get entity {GUEST} Pos')
     x, y, z = pos
     motor = (x - 2, y, z)
     shaft = (x - 1, y, z)
@@ -323,6 +353,7 @@ def aeronautics_blade(ctl, wait, pos, *, console=None):
          lambda value: value['player']['position'] == list(player))
     press.expect_inventory(ctl, wait, 'aeronautics-blade-inventory', {STOCK_BLADE: 1, WRENCH: 1})
     held = ctl('select', STOCK_BLADE)['held']
+    probe('blade-select-stock', *held_by_guest, note=held)
     if held['item'] != STOCK_BLADE:
         raise RuntimeError(f'Expected to hold the stock blade, observed {held}')
     command(
@@ -338,6 +369,7 @@ def aeronautics_blade(ctl, wait, pos, *, console=None):
     wait('aeronautics-blade-support', lambda: ctl('block', *shaft),
          lambda block: block['block'] == 'minecraft:smooth_stone')
     placement = ctl('interact', *shaft, 'east')
+    probe('blade-placement-click', block_at, *held_by_guest, note=placement)
     idle = expect_blade('aeronautics-blade-detached', forward, 0)
     press.expect_drive(ctl, wait, 'aeronautics-blade-motor', motor, press.MOTOR_RPM)
     command(f'setblock {coordinates(shaft)} create:shaft[axis=x]')
@@ -345,9 +377,19 @@ def aeronautics_blade(ctl, wait, pos, *, console=None):
 
     # The stock wrench action is gated on the forward half of the blade.
     # An explicit East-face hit works with the drive attached to the West.
-    ctl('select', WRENCH)
+    wrench = ctl('select', WRENCH)
+    probe('blade-select-wrench', *held_by_guest, note=wrench)
     click = ctl('interact', *pos, 'east')
-    reversed_powered = expect_blade('aeronautics-blade-reversed', reverse, press.MOTOR_RPM)
+    probe('blade-wrench-click', block_at, *held_by_guest, note=click)
+    try:
+        reversed_powered = expect_blade('aeronautics-blade-reversed', reverse, press.MOTOR_RPM)
+    except RuntimeError:
+        try:
+            seen = {'client_block': ctl('block', *pos), 'client_status': ctl('status')}
+        except Exception as error:  # noqa: BLE001
+            seen = repr(error)
+        probe('blade-reverse-missed', block_at, *held_by_guest, note=seen)
+        raise
     server_confirmed = None
     if console is not None:
         marker = 'CI_0704_BLADE_REVERSED'
@@ -498,8 +540,19 @@ def game_process(args, fixture, home, profile):
 
 
 def waiter(fixture, process, evidence, name):
+    errors = evidence / f'full-0704-{name}-poll-errors.jsonl'
+
     def wait(label, read, predicate, timeout=35, *, interval=0.25):
-        return fixture.wait_control(process, evidence, f'full-0704-{name}-{label}', read,
+        # wait_control drops poll errors once it has a value; keep every one for diagnosis.
+        def logged_read():
+            try:
+                return read()
+            except Exception as error:
+                with errors.open('a', encoding='utf-8') as stream:
+                    stream.write(json.dumps({'label': label, 'at': time.time(), 'error': repr(error)}) + '\n')
+                raise
+
+        return fixture.wait_control(process, evidence, f'full-0704-{name}-{label}', logged_read,
                                     predicate, timeout, interval=interval)
     return wait
 
@@ -578,11 +631,14 @@ def dedicated(args, fixture, require_runner, profile):
                                 except (ValueError, RuntimeError):
                                     pass
 
+                            def probe(label, *commands, note=None):
+                                server_probe(console, args.evidence, label, *commands, note=note)
+
                             nearby('blade')
                             results.check('server_authoritative_converted_mod_recipe', lambda: converted_recipe(
                                 ctl, wait, args.home, args.evidence, console=console))
                             results.check('guest_authoritative_aeronautics_stock_blade', lambda: aeronautics_blade(
-                                ctl, wait, (x + 8, 183, z), console=console))
+                                ctl, wait, (x + 8, 183, z), console=console, probe=probe))
 
                             def encounter():
                                 nearby('frostmaw')
@@ -592,8 +648,15 @@ def dedicated(args, fixture, require_runner, profile):
                                     'gamerule natural_health_regeneration false',
                                     f'fill {x - 14} {mowzie.Y - 1} {z - 12} {x + 18} {mowzie.Y - 1} {z + 12} minecraft:smooth_stone',
                                 )
-                                return network_boss(ctl, wait, console, 'frostmaw', player_at,
-                                                    args.evidence, guest_log)
+                                try:
+                                    return network_boss(ctl, wait, console, 'frostmaw', player_at,
+                                                        args.evidence, guest_log)
+                                except RuntimeError:
+                                    probe('frostmaw-failed', f'data get entity {GUEST} Health',
+                                          f'data get entity {GUEST} Pos', f'data get entity {GUEST} playerGameType',
+                                          f'execute at {GUEST} as @e[type=!minecraft:player,distance=..40,'
+                                          'sort=nearest,limit=4] run data get entity @s Pos')
+                                    raise
 
                             results.check('server_authoritative_mowzie_frostmaw', encounter)
                             results.check('server_authoritative_void_blossom', lambda: void_blossom.scene(
@@ -625,6 +688,7 @@ def main():
     require_runner(args.home, args.evidence)
     args.evidence.mkdir(parents=True, exist_ok=True)
     profile = read_profile(args.home)
+    runner_facts(args.evidence, args.mode)
     import horizon_fixture as fixture
     if args.mode == 'dedicated':
         dedicated(args, fixture, require_runner, profile)
