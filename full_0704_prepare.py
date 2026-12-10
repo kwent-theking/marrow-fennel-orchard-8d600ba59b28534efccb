@@ -15,6 +15,7 @@ from zipfile import ZipFile
 
 from client128 import game_files
 from stand128 import DOWNLOAD_HOSTS, SECRET_FILES, TWILIGHT, download, read_inputs
+import upgrade_mod_recipes
 
 
 PUBLIC_MODS = frozenset("""
@@ -222,6 +223,16 @@ def prepare(horizon, home, evidence):
         "required": package_rows(work, selected, source, witnesses, home) + [PRIVATE],
         "public_coverage": {"installed": 71, "expected_in_ci": 70, "private_omissions": 1},
     }
+    # Carried 1.21.1 recipes with load conditions or ingredient objects never
+    # load in 26.3; evaluate and rewrite them, and keep one crafting sample.
+    recipes = upgrade_mod_recipes.run(home / "horizon-mods", resources,
+                                      pack_lock=Path(__file__).with_name("pack.lock.json"))
+    if recipes["totals"].get("upgraded", 0) < 3000 or not recipes["sample"]:
+        raise RuntimeError(f"Recipe upgrade fell short: {recipes['totals']}")
+    (evidence / "full-0704-recipes.json").write_text(
+        json.dumps(recipes, indent=2) + "\n", encoding="utf-8")
+    (home / "full-0704-recipe-sample.json").write_text(
+        json.dumps(recipes["sample"], indent=2) + "\n", encoding="utf-8")
     # Include only the generated declaration in the existing encrypted evidence.
     blade = home / "horizon-mods/aeronautics/data/aeronautics/horizon/block/andesite_propeller.json"
     shutil.copyfile(blade, evidence / "full-0704-andesite-propeller.json")

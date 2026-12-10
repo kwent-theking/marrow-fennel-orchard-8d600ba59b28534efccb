@@ -9,7 +9,7 @@ env:
   HORIZON_BASE_SHA: dadcba5bd1b839a942b01b864ef157eb5c7070ca
   HORIZON_PATCH_SHA256: 1741e6c159c705603fd4002ff5c4c706af0311d84a7ce0da450385d8ddc6de7a
   RUSTC_PIN: '1.100.1'
-  CARGO_BUILD_JOBS: '2'
+  CARGO_BUILD_JOBS: '4'
   CARGO_INCREMENTAL: '0'
   CARGO_PROFILE_FAST_OPT_LEVEL: '1'
   CARGO_PROFILE_TEST_DEBUG: '0'
@@ -73,10 +73,10 @@ jobs:
           set -euo pipefail
           { git ls-files -z; git ls-files -z --others --exclude-standard; } \
             | xargs -0 -r touch -h -d '2000-01-01 00:00:00 UTC'
-          key="$(printf '%s\n' target-0704-v1 "$HORIZON_BASE_SHA" "$HORIZON_PATCH_SHA256" "$RUSTC_PIN" \
+          key="$(printf '%s\n' target-0704-v2 "$HORIZON_BASE_SHA" "$HORIZON_PATCH_SHA256" "$RUSTC_PIN" \
             "$CARGO_INCREMENTAL" "$CARGO_PROFILE_FAST_OPT_LEVEL" "$CARGO_PROFILE_TEST_DEBUG" \
-            "${ImageOS:-}" "${ImageVersion:-}" "$(sha256sum Cargo.lock)" | sha256sum | cut -c1-40)"
-          echo "key=target-0704-v1-$key" >>"$GITHUB_OUTPUT"
+            "${ImageOS:-}" "$(sha256sum Cargo.lock)" | sha256sum | cut -c1-40)"
+          echo "key=target-0704-v2-$key" >>"$GITHUB_OUTPUT"
       - name: Restore the Rust target built from these exact inputs
         id: rust_target
         uses: actions/cache/restore@v4
