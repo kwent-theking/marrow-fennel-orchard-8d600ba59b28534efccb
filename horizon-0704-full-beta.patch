@@ -1020,7 +1020,7 @@ index fbb1363..7ed8357 100644
      // target come back with the mob.
      if persistent_anger(m.species()) {
 diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
-index 5d11854..bb96c8d 100644
+index 5d11854..1a769ea 100644
 --- a/crates/horizon-client/src/game.rs
 +++ b/crates/horizon-client/src/game.rs
 @@ -43,6 +43,10 @@ mod creaking;
@@ -1489,7 +1489,7 @@ index 5d11854..bb96c8d 100644
              native_shaders: Default::default(),
              sky_darken_memo: Default::default(),
              persist: Default::default(),
-@@ -16137,8 +16288,29 @@ fn load_world_rest(
+@@ -16137,8 +16288,34 @@ fn load_world_rest(
          horizon_client::mobs::gecko::load(root);
          horizon_client::mobs::modded::load();
          horizon_client::player_anim::load(root);
@@ -1503,13 +1503,18 @@ index 5d11854..bb96c8d 100644
 +                .or_else(|| types.get("minecraft:pig"))
 +                .cloned()
 +        {
-+            use horizon_client::mobs::native_boss;
++            use horizon_client::mobs::{mowzie_native, native_boss, native_generic};
++            // The data-declared mobs clone their own vanilla template from `types`, not the
++            // giant the bosses drive.
++            let generic = native_generic::Table::load(Some(root));
 +            for id in entities.lines() {
 +                let kind = match id {
 +                    native_boss::GAUNTLET => native_boss::gauntlet_type(&template),
 +                    native_boss::LICH => native_boss::lich_type(&template),
 +                    native_boss::VOID_BLOSSOM => native_boss::void_blossom_type(&template),
-+                    _ => match horizon_client::mobs::mowzie_native::mob_type(&template, id) {
++                    _ => match mowzie_native::mob_type(&template, id)
++                        .or_else(|| generic.mob_type(&types, id))
++                    {
 +                        Some(kind) => kind,
 +                        None => continue,
 +                    },
@@ -1521,7 +1526,7 @@ index 5d11854..bb96c8d 100644
              .into_iter()
              .map(|(k, v)| (k, Arc::new(v)))
              .collect()
-@@ -16150,6 +16322,8 @@ fn load_world_rest(
+@@ -16150,6 +16327,8 @@ fn load_world_rest(
          transformers,
          providers,
          block_entity_render,
@@ -6810,7 +6815,7 @@ index 18af808..bd4177e 100644
          } else if let Some(b) = self.boats.iter().find(|b| b.id == id) {
              b.entity_type()
 diff --git a/crates/horizon-client/src/game/remote.rs b/crates/horizon-client/src/game/remote.rs
-index c996b59..d358593 100644
+index c996b59..f99e5bf 100644
 --- a/crates/horizon-client/src/game/remote.rs
 +++ b/crates/horizon-client/src/game/remote.rs
 @@ -6,6 +6,7 @@
@@ -6992,7 +6997,7 @@ index c996b59..d358593 100644
      }
      /// Switch to a (possibly new) dimension: a fresh client level.
      fn enter_remote_dimension(&mut self, spawn: &play::SpawnInfo, keep_world: bool) {
-@@ -2020,22 +2100,44 @@ impl Game<'_> {
+@@ -2020,22 +2100,49 @@ impl Game<'_> {
          }
          Some(t)
      }
@@ -7009,9 +7014,14 @@ index c996b59..d358593 100644
          let [yaw, pitch, head] = rotation;
          let at = Vec3::new(position[0], position[1], position[2]);
 +        let translated_server = self.remote_uses_1211();
++        // A NeoForge server's own mobs send its entity data, not their local vanilla
++        // template's: they keep the stand-in below, as before they had a local type.
 +        let translated = translated_server
 +            && (ENTITY_IDS.contains(&kind)
-+                || horizon_client::mobs::mowzie_native::ENTITY_IDS.contains(&kind));
++                || horizon_client::mobs::mowzie_native::ENTITY_IDS.contains(&kind)
++                || horizon_client::mobs::native_generic::Table::builtin()
++                    .get(kind)
++                    .is_some());
          let mob_type = if kind == "minecraft:player" {
              self.remote.as_ref().and_then(|r| r.player_type.clone())
 +        } else if kind == BLUE_FIREBALL && !translated {
@@ -7045,7 +7055,7 @@ index c996b59..d358593 100644
          };
          let mob_type = mob_type.or_else(|| self.stand_in_mob_type(kind));
          if kind == "minecraft:ender_dragon" {
-@@ -2057,6 +2159,7 @@ impl Game<'_> {
+@@ -2057,6 +2164,7 @@ impl Game<'_> {
              });
          }
          if let Some(t) = mob_type {
@@ -7053,7 +7063,7 @@ index c996b59..d358593 100644
              let mut mob = Mob::new(id as u32, t, at, head);
              super::remote_mob_data::client_defaults(&mut mob);
              (mob.yaw, mob.previous_yaw) = (yaw, yaw);
-@@ -2284,6 +2387,7 @@ impl Game<'_> {
+@@ -2284,6 +2392,7 @@ impl Game<'_> {
          self.turn_remote_projectile(id, rotation);
      }
      fn remove_entity(&mut self, id: i32) {
@@ -7061,7 +7071,7 @@ index c996b59..d358593 100644
          // Entity.setRemoved detaches every passenger, even when no empty
          // SetPassengers packet preceded the vehicle's removal. Otherwise
          // mobs and other players keep their passenger pose after it is gone.
-@@ -2318,7 +2422,7 @@ impl Game<'_> {
+@@ -2318,7 +2427,7 @@ impl Game<'_> {
          }
      }
      /// Map a menu slot to Horizon's inventory screen slot ids.
@@ -7070,7 +7080,7 @@ index c996b59..d358593 100644
          let s = usize::try_from(slot).ok()?;
          // A container of `n` slots, then the inventory and the hotbar.
          let slots = |n: usize| -> Option<usize> {
-@@ -2761,6 +2865,29 @@ impl Game<'_> {
+@@ -2761,6 +2870,29 @@ impl Game<'_> {
                      Err(err) => log::debug!("NeoForge menu data payload: {err}"),
                  }
              }
@@ -7100,7 +7110,7 @@ index c996b59..d358593 100644
              C::CustomPayload(p) if horizon_client::net::is_mod_menu_channel(&p.channel) => {
                  self.mod_menu_payload(&p.channel, &p.data);
              }
-@@ -3052,25 +3179,42 @@ impl Game<'_> {
+@@ -3052,25 +3184,42 @@ impl Game<'_> {
              }
              C::SetEntityData(p) => {
                  if let Some(remote) = self.remote.as_mut()
@@ -7155,7 +7165,7 @@ index c996b59..d358593 100644
                      }
                  }
                  self.sync_transporter_context();
-@@ -3762,11 +3906,11 @@ impl Game<'_> {
+@@ -3762,11 +3911,11 @@ impl Game<'_> {
                  }
              }
              C::ContainerSetContent(p) => {
@@ -7169,7 +7179,7 @@ index c996b59..d358593 100644
                  if let Some(r) = self.remote.as_mut() {
                      if p.container == 0 {
                          r.inventory_state_id = p.state;
-@@ -3815,7 +3959,7 @@ impl Game<'_> {
+@@ -3815,7 +3964,7 @@ impl Game<'_> {
              }
              C::ContainerSetSlot(p) => {
                  let active = self.remote_menu_id();
@@ -7178,7 +7188,7 @@ index c996b59..d358593 100644
                      return Ok(());
                  }
                  if let Some(r) = self.remote.as_mut() {
-@@ -6600,6 +6744,35 @@ impl Game<'_> {
+@@ -6600,6 +6749,35 @@ impl Game<'_> {
          if self.keys.contains(&KeyCode::ShiftLeft) && hands_full {
              return (InteractionResult::Pass, DryUse::default());
          }
@@ -7214,7 +7224,7 @@ index c996b59..d358593 100644
          if self.jukebox_takes(hit.pos, held) {
              return (InteractionResult::Success, DryUse::default());
          }
-@@ -7636,6 +7809,7 @@ impl Game<'_> {
+@@ -7636,6 +7814,7 @@ impl Game<'_> {
          self.remote_close_local();
      }
      fn remote_close_local(&mut self) {
@@ -7222,7 +7232,7 @@ index c996b59..d358593 100644
          self.recipe_ui.reset_screen();
          if let Some(r) = self.remote.as_mut() {
              r.menu = None;
-@@ -7732,6 +7906,9 @@ impl Game<'_> {
+@@ -7732,6 +7911,9 @@ impl Game<'_> {
      }
  
      fn remote_open_screen(&mut self, p: play::OpenScreen, extra: &[u8]) {
@@ -7232,7 +7242,7 @@ index c996b59..d358593 100644
          // A new RecipeBookComponent owns fresh ghost slots and an overlay,
          // even when the server replaces a menu without a close packet.
          self.recipe_ui.reset_screen();
-@@ -7807,53 +7984,22 @@ impl Game<'_> {
+@@ -7807,53 +7989,22 @@ impl Game<'_> {
              self.remote_open_merchant(p.container, title);
              return;
          }
@@ -7298,7 +7308,7 @@ index c996b59..d358593 100644
              r.menu_title = Some(title);
          }
          self.craft_size = if menu == "minecraft:crafting" { 3 } else { 2 };
-@@ -8403,6 +8549,12 @@ type DryUse = (DryChanges, Vec<DrySound>);
+@@ -8403,6 +8554,12 @@ type DryUse = (DryChanges, Vec<DrySound>);
  /// Where `BlockItem.place` on the dry level placed, and the blocks it set.
  type DryPlace = (horizon_core::position::BlockPos, DryChanges);
  
@@ -7311,7 +7321,7 @@ index c996b59..d358593 100644
  /// The blocks a guest's hand flips that its use predicts (and hears at once): a wooden or
  /// copper door, trapdoor or fence gate, a lever or a button. An iron door or trapdoor has
  /// no hand use.
-@@ -8867,13 +9019,32 @@ fn stand_in_mob(kind: &str) -> Option<&'static str> {
+@@ -8867,13 +9024,32 @@ fn stand_in_mob(kind: &str) -> Option<&'static str> {
  #[cfg(test)]
  mod tests {
      use super::{
@@ -7347,7 +7357,7 @@ index c996b59..d358593 100644
      #[test]
      fn mob_interpolation_without_a_handler_leaves_no_result() {
          let mut out = MobInterpolationInput {
-@@ -9413,6 +9584,26 @@ mod tests {
+@@ -9413,6 +9589,26 @@ mod tests {
          assert_eq!(Game::menu_slot("inventory", 46), None);
      }
  
@@ -11904,10 +11914,10 @@ index c290cc0..328cfa5 100644
          );
      }
 diff --git a/crates/horizon-client/src/lan/conn.rs b/crates/horizon-client/src/lan/conn.rs
-index 3804665..afada9c 100644
+index 3804665..dda830b 100644
 --- a/crates/horizon-client/src/lan/conn.rs
 +++ b/crates/horizon-client/src/lan/conn.rs
-@@ -857,7 +857,25 @@ fn login_and_configure(
+@@ -857,7 +857,28 @@ fn login_and_configure(
              }),
          )?;
      }
@@ -11920,6 +11930,9 @@ index 3804665..afada9c 100644
 +                .iter()
 +                .chain(crate::mobs::mowzie_native::ENTITY_IDS.iter())
 +                .any(|name| types.id(name).is_some())
++                || crate::mobs::native_generic::Table::builtin()
++                    .ids()
++                    .any(|name| types.id(name).is_some())
 +        });
 +    let native_block_entities = sync
 +        .builtin
@@ -11934,7 +11947,7 @@ index 3804665..afada9c 100644
          && let Some(hash) = sync.content_identity
      {
          send(
-@@ -895,6 +913,17 @@ fn login_and_configure(
+@@ -895,6 +916,17 @@ fn login_and_configure(
              return Ok(None);
          }
      }
@@ -11995,16 +12008,17 @@ index 62a203c..a05008c 100644
  pub mod multiplayer;
  pub mod music;
 diff --git a/crates/horizon-client/src/mobs.rs b/crates/horizon-client/src/mobs.rs
-index 07a17ae..aa8a94e 100644
+index 07a17ae..9322831 100644
 --- a/crates/horizon-client/src/mobs.rs
 +++ b/crates/horizon-client/src/mobs.rs
-@@ -51,6 +51,9 @@ pub mod living;
+@@ -51,6 +51,10 @@ pub mod living;
  pub mod llama;
  pub mod modded;
  pub mod monster_brain;
 +pub mod mowzie_ai;
 +pub mod mowzie_native;
 +pub mod native_boss;
++pub mod native_generic;
  pub mod nautilus;
  pub mod nav;
  pub mod nether;
@@ -19352,6 +19366,583 @@ index 0000000..794e99c
 +    assert!(swapped.action.emitted_strike.is_none());
 +    assert!(combat.tick(initial, SECOND, true).telegraph);
 +}
+diff --git a/crates/horizon-client/src/mobs/native_generic.rs b/crates/horizon-client/src/mobs/native_generic.rs
+new file mode 100644
+index 0000000..1ff44bf
+--- /dev/null
++++ b/crates/horizon-client/src/mobs/native_generic.rs
+@@ -0,0 +1,375 @@
++//! The ordinary mobs of the 0704 pack's carried mods (Born in Chaos, Naturalist, Cataclysm,
++//! Graveyard, Aquamirae and Mowzie's mobs other than its bosses), declared by data instead of
++//! code. Each entry names a vanilla template whose `MobType` it clones, so the mob keeps that
++//! type's species, brain, category, flags and sounds: it walks, fights, burns and drops loot as
++//! the template does (its own `<ns>:entities/<path>` loot table, see `drops.rs`). Its model is the
++//! carried one when there is one (the order `game/remote.rs` draws a modded server's entities
++//! in), else the template's own, so it is never invisible. The entry's size and attribute values,
++//! when it has them, replace the template's, as the mod's `createAttributes` does.
++//!
++//! The built-in table (`native_mobs.json`) alone decides which ids exist: the content plan
++//! (`mod_content.rs`) appends the ids of every loaded namespace to the entity registry after the
++//! bespoke bosses', and the stamp of a built root covers the table, so the server and its clients
++//! always agree on the wire ids. [`OVERRIDE`] in the resource root changes the entries of those
++//! ids (template, size, attributes) for testing new data on the same build; it never adds an id.
++use super::{MobType, gecko, modded, mowzie_native, native_boss};
++use serde::Deserialize;
++use std::{
++    collections::{BTreeMap, HashMap},
++    path::Path,
++    sync::{Arc, OnceLock},
++};
++
++/// The built-in table, compiled in so every build agrees on the ids it declares.
++pub const BUILTIN_JSON: &str = include_str!("native_mobs.json");
++/// A table of the built-in table's schema in the resource root: its entries replace the
++/// built-in ones of the same id.
++pub const OVERRIDE: &str = "horizon-native-mobs.json";
++/// The template of an entry whose template this build has no type for.
++const FALLBACK_TEMPLATE: &str = "minecraft:zombie";
++/// A resized mob's eye height over its height, as `gecko::model_bounds` derives it.
++const EYE_HEIGHT_RATIO: f64 = 0.85;
++
++#[derive(Deserialize)]
++struct File {
++    #[serde(default)]
++    mobs: Vec<serde_json::Value>,
++}
++
++/// One entry: its id and template, and whatever the mod sets other than the template's.
++#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
++pub struct NativeMob {
++    #[serde(default)]
++    pub id: String,
++    #[serde(default)]
++    pub template: String,
++    pub width: Option<f64>,
++    pub height: Option<f64>,
++    pub max_health: Option<f64>,
++    pub attack_damage: Option<f64>,
++    pub movement_speed: Option<f64>,
++    pub follow_range: Option<f64>,
++    pub armor: Option<f64>,
++}
++
++impl NativeMob {
++    /// The entry's type on `template`: the carried model when one draws it, then its size and
++    /// attributes over the template's.
++    fn mob_type(&self, template: &MobType) -> MobType {
++        let id = self.id.as_str();
++        let mut kind = gecko::triggerable_mob_type(template, id)
++            .or_else(|| modded::mob_type(template, id))
++            .or_else(|| gecko::mob_type(template, id))
++            .unwrap_or_else(|| template.clone());
++        kind.id = self.id.clone();
++        // A carried model leaves the type silent: the template's calls stand in for the mod's.
++        kind.sounds = template.sounds;
++        kind.step_sound = template.step_sound;
++        if let Some(width) = self.width {
++            kind.width = width;
++        }
++        if let Some(height) = self.height {
++            kind.height = height;
++            kind.eye_height = height * EYE_HEIGHT_RATIO;
++        }
++        if let Some(max_health) = self.max_health {
++            kind.max_health = max_health as f32;
++        }
++        if let Some(attack_damage) = self.attack_damage {
++            kind.attack_damage = attack_damage as f32;
++        }
++        if let Some(speed) = self.movement_speed {
++            kind.speed = speed;
++        }
++        if let Some(follow_range) = self.follow_range {
++            kind.follow_range = follow_range;
++        }
++        if let Some(armor) = self.armor {
++            kind.armor = armor as f32;
++        }
++        let attributes: Vec<(&str, f64)> = [
++            ("minecraft:max_health", self.max_health),
++            ("minecraft:attack_damage", self.attack_damage),
++            ("minecraft:movement_speed", self.movement_speed),
++            ("minecraft:follow_range", self.follow_range),
++            ("minecraft:armor", self.armor),
++        ]
++        .into_iter()
++        .filter_map(|(name, value)| Some((name, value?)))
++        .collect();
++        if !attributes.is_empty() {
++            let attrs = Arc::make_mut(&mut kind.attributes);
++            for (name, value) in attributes {
++                attrs.insert(name.to_owned(), value);
++            }
++        }
++        kind
++    }
++}
++
++/// The entries by id.
++#[derive(Clone, Debug, Default)]
++pub struct Table {
++    mobs: BTreeMap<String, NativeMob>,
++}
++
++impl Table {
++    /// The entries of a table's text. An entry without an id or a template is left out, one that
++    /// does not parse is left out with a warning; a later entry replaces an earlier one's id.
++    pub fn parse(text: &str) -> Result<Self, serde_json::Error> {
++        let file: File = serde_json::from_str(text)?;
++        let mut mobs = BTreeMap::new();
++        for value in file.mobs {
++            match serde_json::from_value::<NativeMob>(value) {
++                Ok(mob) if !mob.id.is_empty() && !mob.template.is_empty() => {
++                    mobs.insert(mob.id.clone(), mob);
++                }
++                Ok(_) => {}
++                Err(e) => log::warn!("Horizon: native mob entry left out: {e}"),
++            }
++        }
++        Ok(Self { mobs })
++    }
++
++    /// The built-in table, parsed once.
++    pub fn builtin() -> &'static Table {
++        static BUILTIN: OnceLock<Table> = OnceLock::new();
++        BUILTIN.get_or_init(|| {
++            Self::parse(BUILTIN_JSON).unwrap_or_else(|e| {
++                log::warn!("Horizon: built-in native mob table: {e}");
++                Self::default()
++            })
++        })
++    }
++
++    /// The built-in table, with the entries of `root`'s [`OVERRIDE`] in place of theirs.
++    pub fn load(root: Option<&Path>) -> Self {
++        let mut table = Self::builtin().clone();
++        let Some(path) = root.map(|root| root.join(OVERRIDE)) else {
++            return table;
++        };
++        let text = match std::fs::read_to_string(&path) {
++            Ok(text) => text,
++            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return table,
++            Err(e) => {
++                log::warn!("Horizon: {}: {e}", path.display());
++                return table;
++            }
++        };
++        match Self::parse(&text) {
++            Ok(overrides) => {
++                log::info!(
++                    "Horizon: {} native mob entries from {}",
++                    overrides.mobs.len(),
++                    path.display()
++                );
++                table.mobs.extend(overrides.mobs);
++            }
++            Err(e) => log::warn!("Horizon: {}: {e}", path.display()),
++        }
++        table
++    }
++
++    pub fn get(&self, id: &str) -> Option<&NativeMob> {
++        self.mobs.get(id)
++    }
++
++    /// Every id of the table, sorted.
++    pub fn ids(&self) -> impl Iterator<Item = &str> {
++        self.mobs.keys().map(String::as_str)
++    }
++
++    /// The ids whose namespace a loaded mod owns, sorted, without the bespoke bosses'.
++    pub fn entity_ids(&self, owns: impl Fn(&str) -> bool) -> Vec<String> {
++        self.ids()
++            .filter(|id| !is_bespoke(id))
++            .filter(|id| {
++                id.split_once(':')
++                    .is_some_and(|(namespace, _)| owns(namespace))
++            })
++            .map(str::to_owned)
++            .collect()
++    }
++
++    /// The type of entry `id` on its template from `types` (vanilla's, by id).
++    pub fn mob_type(&self, types: &HashMap<String, MobType>, id: &str) -> Option<MobType> {
++        let mob = self.get(id)?;
++        let template = types
++            .get(mob.template.as_str())
++            .or_else(|| types.get(FALLBACK_TEMPLATE))?;
++        Some(mob.mob_type(template))
++    }
++}
++
++/// The built-in table's ids whose namespace a loaded mod owns (see [`Table::entity_ids`]).
++pub fn entity_ids(owns: impl Fn(&str) -> bool) -> Vec<String> {
++    Table::builtin().entity_ids(owns)
++}
++
++/// Whether `id` has its own type and AI (`native_boss`, `mowzie_native`).
++pub fn is_bespoke(id: &str) -> bool {
++    native_boss::ENTITY_IDS.contains(&id) || mowzie_native::ENTITY_IDS.contains(&id)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::mobs::Species;
++    use std::collections::HashSet;
++
++    fn template(id: &str, species: Species) -> MobType {
++        let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
++        kind.id = id.into();
++        kind.species = species;
++        kind.sounds = [
++            "entity.zombie.ambient",
++            "entity.zombie.hurt",
++            "entity.zombie.death",
++        ];
++        kind
++    }
++
++    #[test]
++    fn builtin_table_parses_with_unique_ids_and_no_bosses() {
++        let file: serde_json::Value = serde_json::from_str(BUILTIN_JSON).unwrap();
++        let listed: Vec<&str> = file["mobs"]
++            .as_array()
++            .unwrap()
++            .iter()
++            .map(|mob| mob["id"].as_str().unwrap())
++            .collect();
++        let unique: HashSet<&str> = listed.iter().copied().collect();
++        assert_eq!(unique.len(), listed.len());
++        let table = Table::builtin();
++        assert!(table.ids().count() > 150);
++        assert_eq!(table.ids().count(), listed.len());
++        assert!(table.ids().all(|id| !is_bespoke(id) && id.contains(':')));
++        assert!(
++            table
++                .ids()
++                .all(|id| !table.get(id).unwrap().template.is_empty())
++        );
++    }
++
++    #[test]
++    fn entries_without_id_or_template_are_left_out() {
++        let table = Table::parse(
++            r#"{"schema":1,"mobs":[
++                {"id":"test:kept","template":"minecraft:zombie"},
++                {"id":"test:no_template"},
++                {"template":"minecraft:zombie"},
++                {"id":"test:bad","template":"minecraft:zombie","width":"wide"}
++            ]}"#,
++        )
++        .unwrap();
++        assert_eq!(table.ids().collect::<Vec<_>>(), ["test:kept"]);
++        assert!(Table::parse("{\"mobs\":").is_err());
++    }
++
++    #[test]
++    fn entity_ids_keep_owned_namespaces_sorted_without_bespoke_bosses() {
++        let table = Table::parse(&format!(
++            r#"{{"mobs":[
++                {{"id":"zeta:b","template":"minecraft:zombie"}},
++                {{"id":"zeta:a","template":"minecraft:cow"}},
++                {{"id":"other:c","template":"minecraft:zombie"}},
++                {{"id":"{}","template":"minecraft:zombie"}},
++                {{"id":"{}","template":"minecraft:zombie"}}
++            ]}}"#,
++            native_boss::GAUNTLET,
++            mowzie_native::ENTITY_IDS[0],
++        ))
++        .unwrap();
++        let owned = |namespace: &str| {
++            ["zeta", native_boss::NAMESPACE, mowzie_native::NAMESPACE].contains(&namespace)
++        };
++        assert_eq!(table.entity_ids(owned), ["zeta:a", "zeta:b"]);
++        assert!(table.entity_ids(|_| false).is_empty());
++
++        let builtin = entity_ids(|namespace| namespace == mowzie_native::NAMESPACE);
++        assert!(!builtin.is_empty());
++        assert!(builtin.windows(2).all(|pair| pair[0] < pair[1]));
++        assert!(
++            builtin
++                .iter()
++                .all(|id| id.starts_with("mowziesmobs:") && !is_bespoke(id))
++        );
++    }
++
++    #[test]
++    fn mob_type_applies_overrides_and_keeps_the_template_ai() {
++        let table = Table::parse(
++            r#"{"mobs":[
++                {"id":"test:brute","template":"minecraft:zombie","width":1.2,"height":2.5,
++                 "max_health":40.0,"attack_damage":7.5,"movement_speed":0.31,
++                 "follow_range":24.0,"armor":4.0},
++                {"id":"test:plain","template":"minecraft:zombie"},
++                {"id":"test:stray","template":"minecraft:unknown"}
++            ]}"#,
++        )
++        .unwrap();
++        let zombie = template("minecraft:zombie", Species::Zombie);
++        let types = HashMap::from([(zombie.id.clone(), zombie.clone())]);
++
++        let brute = table.mob_type(&types, "test:brute").unwrap();
++        assert_eq!(brute.id, "test:brute");
++        assert_eq!(brute.species, Species::Zombie);
++        assert_eq!(brute.category, zombie.category);
++        assert_eq!(brute.sounds, zombie.sounds);
++        assert_eq!((brute.width, brute.height), (1.2, 2.5));
++        assert_eq!(brute.eye_height, 2.5 * EYE_HEIGHT_RATIO);
++        assert_eq!(brute.max_health, 40.0);
++        assert_eq!(brute.attack_damage, 7.5);
++        assert_eq!(brute.speed, 0.31);
++        assert_eq!(brute.follow_range, 24.0);
++        assert_eq!(brute.armor, 4.0);
++        for (name, value) in [
++            ("minecraft:max_health", 40.0),
++            ("minecraft:attack_damage", 7.5),
++            ("minecraft:movement_speed", 0.31),
++            ("minecraft:follow_range", 24.0),
++            ("minecraft:armor", 4.0),
++        ] {
++            assert_eq!(brute.attributes.get(name), Some(&value), "{name}");
++        }
++
++        let plain = table.mob_type(&types, "test:plain").unwrap();
++        assert_eq!(plain.species, Species::Zombie);
++        assert_eq!((plain.width, plain.height), (zombie.width, zombie.height));
++        assert_eq!(plain.max_health, zombie.max_health);
++        assert!(plain.attributes.is_empty());
++
++        let stray = table.mob_type(&types, "test:stray").unwrap();
++        assert_eq!(
++            (stray.id.as_str(), stray.species),
++            ("test:stray", Species::Zombie)
++        );
++        assert!(table.mob_type(&types, "test:missing").is_none());
++        assert!(table.mob_type(&HashMap::new(), "test:plain").is_none());
++    }
++
++    #[test]
++    fn override_file_replaces_entries_of_the_same_id() {
++        let root = std::env::temp_dir().join(format!(
++            "horizon-native-mob-override-{}",
++            std::process::id()
++        ));
++        std::fs::create_dir_all(&root).unwrap();
++        let builtin = Table::builtin();
++        let id = builtin.ids().next().unwrap().to_owned();
++        assert_eq!(Table::load(Some(root.as_path())).get(&id), builtin.get(&id));
++        std::fs::write(
++            root.join(OVERRIDE),
++            format!(r#"{{"mobs":[{{"id":"{id}","template":"minecraft:cow","max_health":99.0}}]}}"#),
++        )
++        .unwrap();
++        let loaded = Table::load(Some(root.as_path()));
++        assert_eq!(loaded.get(&id).unwrap().template, "minecraft:cow");
++        assert_eq!(loaded.get(&id).unwrap().max_health, Some(99.0));
++        assert_eq!(loaded.ids().count(), builtin.ids().count());
++        std::fs::write(root.join(OVERRIDE), "not json").unwrap();
++        assert_eq!(Table::load(Some(root.as_path())).get(&id), builtin.get(&id));
++        assert_eq!(Table::load(None).get(&id), builtin.get(&id));
++        std::fs::remove_dir_all(&root).unwrap();
++    }
++}
+diff --git a/crates/horizon-client/src/mobs/native_mobs.json b/crates/horizon-client/src/mobs/native_mobs.json
+new file mode 100644
+index 0000000..bb1c3fb
+--- /dev/null
++++ b/crates/horizon-client/src/mobs/native_mobs.json
+@@ -0,0 +1,190 @@
++{"schema":1,"mobs":[
++{"id":"aquamirae:abyssal_scyphoid","template":"minecraft:cod","width":0.6,"height":1.2},
++{"id":"aquamirae:anglerfish","template":"minecraft:cod","width":1.5,"height":1.5},
++{"id":"aquamirae:eel","template":"minecraft:zombie","width":2.4,"height":3.4},
++{"id":"aquamirae:golden_moth","template":"minecraft:vex","width":0.4,"height":0.3},
++{"id":"aquamirae:maw","template":"minecraft:zombie","width":1.4,"height":1.4},
++{"id":"aquamirae:maze_mother","template":"minecraft:cod","width":8.0,"height":3.0},
++{"id":"aquamirae:scuttler","template":"minecraft:cow","width":0.75,"height":0.75},
++{"id":"aquamirae:shellback","template":"minecraft:cow","width":1.8,"height":1.3},
++{"id":"aquamirae:spinefish","template":"minecraft:cod","width":0.7,"height":0.7},
++{"id":"aquamirae:tortured_soul","template":"minecraft:zombie","width":0.6,"height":1.8},
++{"id":"born_in_chaos_v1:baby_skeleton","template":"minecraft:skeleton","max_health":10.0,"attack_damage":2.0,"movement_speed":0.31,"follow_range":16.0,"armor":1.0,"width":0.6,"height":1.3},
++{"id":"born_in_chaos_v1:baby_skeleton_minion","template":"minecraft:skeleton","max_health":10.0,"attack_damage":2.0,"movement_speed":0.3,"follow_range":16.0,"armor":1.0,"width":0.6,"height":1.3},
++{"id":"born_in_chaos_v1:baby_spider","template":"minecraft:spider","max_health":10.0,"attack_damage":2.0,"movement_speed":0.3,"follow_range":32.0,"armor":0.0,"width":0.7,"height":0.6},
++{"id":"born_in_chaos_v1:baby_spider_controlled","template":"minecraft:rabbit","max_health":10.0,"attack_damage":2.0,"movement_speed":0.3,"follow_range":20.0,"armor":0.0,"width":0.7,"height":0.6},
++{"id":"born_in_chaos_v1:barrel_zombie","template":"minecraft:zombie","max_health":30.0,"attack_damage":3.0,"movement_speed":0.2,"follow_range":30.0,"armor":6.0,"width":0.8,"height":1.9},
++{"id":"born_in_chaos_v1:bloody_gadfly","template":"minecraft:zombie","max_health":20.0,"attack_damage":3.0,"movement_speed":0.28,"follow_range":20.0,"armor":0.5,"width":0.6,"height":1.9},
++{"id":"born_in_chaos_v1:bone_imp","template":"minecraft:zombie","max_health":20.0,"attack_damage":3.0,"movement_speed":0.31,"follow_range":16.0,"armor":3.5,"width":0.6,"height":1.3},
++{"id":"born_in_chaos_v1:bone_imp_minion","template":"minecraft:zombie","max_health":20.0,"attack_damage":3.0,"movement_speed":0.3,"follow_range":16.0,"armor":3.5,"width":0.6,"height":1.3},
++{"id":"born_in_chaos_v1:bonescaller","template":"minecraft:zombie","max_health":25.0,"attack_damage":3.0,"movement_speed":0.2,"follow_range":16.0,"armor":1.0,"width":0.7,"height":2.0},
++{"id":"born_in_chaos_v1:bonescaller_not_despawn","template":"minecraft:zombie","max_health":25.0,"attack_damage":3.0,"movement_speed":0.2,"follow_range":16.0,"armor":0.5,"width":0.7,"height":2.0},
++{"id":"born_in_chaos_v1:controlled_baby_skeleton","template":"minecraft:cow","max_health":20.0,"attack_damage":4.0,"movement_speed":0.3,"follow_range":20.0,"armor":1.0,"width":0.6,"height":1.3},
++{"id":"born_in_chaos_v1:controlled_spiritual_assistant","template":"minecraft:cow","max_health":30.0,"attack_damage":6.0,"movement_speed":0.3,"follow_range":23.0,"armor":3.0,"width":0.6,"height":1.3},
++{"id":"born_in_chaos_v1:corpse_fish","template":"minecraft:cod","max_health":12.0,"attack_damage":2.0,"movement_speed":0.7,"follow_range":20.0,"armor":0.0,"width":0.9,"height":0.8},
++{"id":"born_in_chaos_v1:corpse_fly","template":"minecraft:zombie","max_health":10.0,"attack_damage":2.0,"movement_speed":0.29,"follow_range":15.0,"armor":0.0,"width":0.5,"height":1.9},
++{"id":"born_in_chaos_v1:dark_vortex","template":"minecraft:zombie","max_health":35.0,"attack_damage":4.0,"movement_speed":0.3,"follow_range":17.0,"armor":0.0,"width":0.6,"height":1.8},
++{"id":"born_in_chaos_v1:decaying_zombie","template":"minecraft:zombie","max_health":25.0,"attack_damage":4.0,"movement_speed":0.2,"follow_range":35.0,"armor":0.5,"width":0.6,"height":1.9},
++{"id":"born_in_chaos_v1:decaying_zombie_not_despawn","template":"minecraft:zombie","max_health":30.0,"attack_damage":4.0,"movement_speed":0.2,"follow_range":35.0,"armor":0.5,"width":0.6,"height":1.9},
++{"id":"born_in_chaos_v1:decrepit_skeleton","template":"minecraft:skeleton","max_health":15.0,"attack_damage":3.0,"movement_speed":0.23,"follow_range":16.0,"armor":0.0,"width":0.6,"height":1.9},
++{"id":"born_in_chaos_v1:diamond_termite","template":"minecraft:zombie","max_health":14.0,"attack_damage":2.0,"movement_speed":0.3,"follow_range":14.0,"armor":8.0,"width":0.7,"height":0.7},
++{"id":"born_in_chaos_v1:dire_hound_leader","template":"minecraft:zombie","max_health":100.0,"attack_damage":10.0,"movement_speed":0.34,"follow_range":18.0,"armor":0.5,"width":1.3,"height":1.5},
++{"id":"born_in_chaos_v1:door_knight","template":"minecraft:zombie","max_health":30.0,"attack_damage":6.0,"movement_speed":0.21,"follow_range":27.0,"armor":7.0,"width":0.9,"height":1.9},
++{"id":"born_in_chaos_v1:door_knight_not_despawn","template":"minecraft:zombie","max_health":30.0,"attack_damage":6.0,"movement_speed":0.21,"follow_range":27.0,"armor":7.0,"width":0.9,"height":1.9},
++{"id":"born_in_chaos_v1:dread_hound","template":"minecraft:zombie","max_health":17.0,"attack_damage":5.0,"movement_speed":0.34,"follow_range":18.0,"armor":0.5,"width":0.9,"height":1.0},
++{"id":"born_in_chaos_v1:dread_hound_not_despawn","template":"minecraft:zombie","max_health":17.0,"attack_damage":5.0,"movement_speed":0.34,"follow_range":18.0,"armor":0.5,"width":0.9,"height":1.0},
++{"id":"born_in_chaos_v1:fallen_chaos_knight","template":"minecraft:zombie","max_health":40.0,"attack_damage":5.0,"movement_speed":0.32,"follow_range":30.0,"armor":20.0,"width":0.7,"height":2.5},
++{"id":"born_in_chaos_v1:felsteed","template":"minecraft:zombie","max_health":60.0,"attack_damage":3.0,"movement_speed":0.36,"follow_range":26.0,"armor":2.0,"width":0.9,"height":1.3},
++{"id":"born_in_chaos_v1:firelight","template":"minecraft:zombie","max_health":15.0,"attack_damage":2.0,"movement_speed":0.3,"follow_range":16.0,"armor":0.0,"width":0.8,"height":0.8},
++{"id":"born_in_chaos_v1:firelight_not_despawn","template":"minecraft:zombie","max_health":15.0,"attack_damage":2.0,"movement_speed":0.3,"follow_range":16.0,"armor":0.0,"width":0.8,"height":0.8},
++{"id":"born_in_chaos_v1:glutton_fish","template":"minecraft:cod","max_health":90.0,"attack_damage":12.0,"movement_speed":0.7,"follow_range":30.0,"armor":3.0,"width":2.8,"height":2.5},
++{"id":"born_in_chaos_v1:infernal_spirit","template":"minecraft:cow","max_health":90.0,"attack_damage":16.0,"movement_speed":0.22,"follow_range":19.0,"armor":12.0,"width":0.8,"height":3.0},
++{"id":"born_in_chaos_v1:krampus","template":"minecraft:zombie","max_health":250.0,"attack_damage":14.0,"movement_speed":0.26,"follow_range":32.0,"armor":10.0,"width":0.9,"height":2.8},
++{"id":"born_in_chaos_v1:krampus_henchman","template":"minecraft:zombie","max_health":30.0,"attack_damage":4.0,"movement_speed":0.29,"follow_range":32.0,"armor":5.0,"width":0.8,"height":1.6},
++{"id":"born_in_chaos_v1:lifestealer","template":"minecraft:zombie","max_health":100.0,"attack_damage":7.0,"movement_speed":0.26,"follow_range":30.0,"armor":16.0,"width":0.9,"height":2.6},
++{"id":"born_in_chaos_v1:lifestealer_true_form","template":"minecraft:zombie","max_health":100.0,"attack_damage":7.0,"movement_speed":0.28,"follow_range":30.0,"armor":15.0,"width":0.9,"height":2.6},
++{"id":"born_in_chaos_v1:lord_the_headless","template":"minecraft:zombie","max_health":300.0,"attack_damage":12.0,"movement_speed":0.3,"follow_range":36.0,"armor":13.0,"width":0.9,"height":2.0},
++{"id":"born_in_chaos_v1:lords_felsteed","template":"minecraft:zombie","max_health":260.0,"attack_damage":9.0,"movement_speed":0.36,"follow_range":26.0,"armor":16.0,"width":0.9,"height":1.6},
++{"id":"born_in_chaos_v1:maggot","template":"minecraft:zombie","max_health":6.0,"attack_damage":1.0,"movement_speed":0.2,"follow_range":13.0,"armor":0.0,"width":0.5,"height":0.4},
++{"id":"born_in_chaos_v1:missionary_raider","template":"minecraft:zombie","max_health":150.0,"attack_damage":9.0,"movement_speed":0.24,"follow_range":21.0,"armor":10.0,"width":0.9,"height":3.0},
++{"id":"born_in_chaos_v1:missioner","template":"minecraft:zombie","max_health":150.0,"attack_damage":9.0,"movement_speed":0.24,"follow_range":21.0,"armor":10.0,"width":0.9,"height":3.0},
++{"id":"born_in_chaos_v1:mother_spider","template":"minecraft:spider","max_health":90.0,"attack_damage":6.0,"movement_speed":0.3,"follow_range":32.0,"armor":0.0,"width":1.5,"height":1.7},
++{"id":"born_in_chaos_v1:mr_pumpkin","template":"minecraft:phantom","max_health":12.0,"attack_damage":3.0,"movement_speed":0.35,"follow_range":20.0,"armor":0.0,"width":0.7,"height":1.2},
++{"id":"born_in_chaos_v1:mr_pumpkin_controlled","template":"minecraft:phantom","max_health":26.0,"attack_damage":3.0,"movement_speed":0.36,"follow_range":30.0,"armor":0.0,"width":0.9,"height":1.2},
++{"id":"born_in_chaos_v1:mrs_pumpkin","template":"minecraft:zombie","max_health":30.0,"attack_damage":3.0,"movement_speed":0.2,"follow_range":23.0,"armor":1.0,"width":0.7,"height":1.8},
++{"id":"born_in_chaos_v1:phantom_bomb_entity","template":"minecraft:zombie","max_health":15.0,"attack_damage":1.0,"movement_speed":0.1,"follow_range":5.0,"armor":0.0,"width":0.5,"height":0.5},
++{"id":"born_in_chaos_v1:phantom_creeper","template":"minecraft:zombie","max_health":20.0,"attack_damage":3.0,"movement_speed":0.25,"follow_range":16.0,"armor":0.0,"width":0.6,"height":1.7},
++{"id":"born_in_chaos_v1:phantom_creeper_copy","template":"minecraft:zombie","max_health":20.0,"attack_damage":3.0,"movement_speed":0.25,"follow_range":16.0,"armor":4.0,"width":0.6,"height":1.7},
++{"id":"born_in_chaos_v1:pumpkin_bomb","template":"minecraft:zombie","max_health":15.0,"attack_damage":1.0,"movement_speed":0.0,"follow_range":10.0,"armor":0.0,"width":0.9,"height":0.9},
++{"id":"born_in_chaos_v1:pumpkin_bruiser","template":"minecraft:zombie","max_health":90.0,"attack_damage":9.0,"movement_speed":0.26,"follow_range":26.0,"armor":6.0,"width":0.9,"height":2.5},
++{"id":"born_in_chaos_v1:pumpkin_dunce","template":"minecraft:zombie","max_health":20.0,"attack_damage":3.0,"movement_speed":0.26,"follow_range":20.0,"armor":0.0,"width":0.8,"height":0.8},
++{"id":"born_in_chaos_v1:pumpkin_spirit","template":"minecraft:cow","max_health":66.0,"attack_damage":13.0,"movement_speed":0.22,"follow_range":16.0,"armor":12.0,"width":0.8,"height":3.0},
++{"id":"born_in_chaos_v1:pumpkinhead","template":"minecraft:zombie","max_health":65.0,"attack_damage":3.0,"movement_speed":0.33,"follow_range":36.0,"armor":4.0,"width":0.6,"height":2.0},
++{"id":"born_in_chaos_v1:restless_spirit","template":"minecraft:phantom","max_health":24.0,"attack_damage":2.0,"movement_speed":0.3,"follow_range":34.0,"armor":0.0,"width":0.8,"height":1.5},
++{"id":"born_in_chaos_v1:riding_felsteed","template":"minecraft:cow","max_health":60.0,"attack_damage":3.0,"movement_speed":0.3,"follow_range":16.0,"armor":10.0,"width":0.9,"height":1.3},
++{"id":"born_in_chaos_v1:riding_lords_felsteed","template":"minecraft:cow","max_health":90.0,"attack_damage":9.0,"movement_speed":0.31,"follow_range":16.0,"armor":12.0,"width":0.9,"height":1.6},
++{"id":"born_in_chaos_v1:scarlet_persecutor","template":"minecraft:phantom","max_health":35.0,"attack_damage":5.0,"movement_speed":0.6,"follow_range":150.0,"armor":0.0,"width":0.7,"height":1.8},
++{"id":"born_in_chaos_v1:seared_spirit","template":"minecraft:zombie","max_health":50.0,"attack_damage":10.0,"movement_speed":0.23,"follow_range":16.0,"armor":3.0,"width":0.8,"height":3.0},
++{"id":"born_in_chaos_v1:seared_spirit_not_despawn","template":"minecraft:zombie","max_health":50.0,"attack_damage":10.0,"movement_speed":0.23,"follow_range":16.0,"armor":3.0,"width":0.8,"height":3.0},
++{"id":"born_in_chaos_v1:senor_pumpkin","template":"minecraft:phantom","max_health":35.0,"attack_damage":5.0,"movement_speed":0.5,"follow_range":25.0,"armor":2.0,"width":0.7,"height":1.2},
++{"id":"born_in_chaos_v1:siamese_skeletons","template":"minecraft:skeleton","max_health":20.0,"attack_damage":3.0,"movement_speed":0.3,"follow_range":16.0,"armor":2.0,"width":0.6,"height":1.3},
++{"id":"born_in_chaos_v1:siamese_skeletonsleft","template":"minecraft:skeleton","max_health":10.0,"attack_damage":2.0,"movement_speed":0.3,"follow_range":16.0,"armor":1.0,"width":0.6,"height":1.3},
++{"id":"born_in_chaos_v1:siamese_skeletonsright","template":"minecraft:skeleton","max_health":10.0,"attack_damage":2.0,"movement_speed":0.3,"follow_range":16.0,"armor":1.0,"width":0.6,"height":1.3},
++{"id":"born_in_chaos_v1:sir_pumpkinhead","template":"minecraft:zombie","max_health":160.0,"attack_damage":6.0,"movement_speed":0.36,"follow_range":20.0,"armor":9.0,"width":0.9,"height":2.2},
++{"id":"born_in_chaos_v1:sir_pumpkinhead_without_horse","template":"minecraft:zombie","max_health":120.0,"attack_damage":3.0,"movement_speed":0.25,"follow_range":30.0,"armor":4.0,"width":0.6,"height":1.9},
++{"id":"born_in_chaos_v1:sir_the_headless","template":"minecraft:zombie","max_health":70.0,"attack_damage":4.0,"movement_speed":0.26,"follow_range":30.0,"armor":4.0,"width":0.6,"height":1.6},
++{"id":"born_in_chaos_v1:skeleton_demoman","template":"minecraft:skeleton","max_health":25.0,"attack_damage":3.0,"movement_speed":0.22,"follow_range":16.0,"armor":2.0,"width":0.6,"height":1.9},
++{"id":"born_in_chaos_v1:skeleton_thrasher","template":"minecraft:skeleton","max_health":50.0,"attack_damage":8.0,"movement_speed":0.21,"follow_range":14.0,"armor":10.0,"width":0.9,"height":2.7},
++{"id":"born_in_chaos_v1:skeleton_thrasher_not_despawn","template":"minecraft:skeleton","max_health":50.0,"attack_damage":8.0,"movement_speed":0.21,"follow_range":14.0,"armor":8.0,"width":0.9,"height":2.7},
++{"id":"born_in_chaos_v1:spirit_guide","template":"minecraft:zombie","max_health":32.0,"attack_damage":3.0,"movement_speed":0.22,"follow_range":16.0,"armor":3.0,"width":0.6,"height":2.1},
++{"id":"born_in_chaos_v1:spirit_guide_assistant","template":"minecraft:zombie","max_health":15.0,"attack_damage":2.0,"movement_speed":0.3,"follow_range":16.0,"armor":3.0,"width":0.6,"height":1.3},
++{"id":"born_in_chaos_v1:spiritof_chaos","template":"minecraft:zombie","max_health":15.0,"attack_damage":3.0,"movement_speed":0.3,"follow_range":25.0,"armor":0.0,"width":0.8,"height":1.8},
++{"id":"born_in_chaos_v1:supreme_bonescaller","template":"minecraft:zombie","max_health":65.0,"attack_damage":5.0,"movement_speed":0.2,"follow_range":15.0,"armor":5.0,"width":0.9,"height":2.0},
++{"id":"born_in_chaos_v1:supreme_bonescaller_not_despawn","template":"minecraft:zombie","max_health":65.0,"attack_damage":5.0,"movement_speed":0.2,"follow_range":15.0,"armor":5.0,"width":0.9,"height":2.0},
++{"id":"born_in_chaos_v1:supreme_bonescaller_stage_2","template":"minecraft:zombie","max_health":60.0,"attack_damage":5.0,"movement_speed":0.2,"follow_range":15.0,"armor":5.0,"width":0.8,"height":2.0},
++{"id":"born_in_chaos_v1:swarmer","template":"minecraft:zombie","max_health":40.0,"attack_damage":4.0,"movement_speed":0.2,"follow_range":14.0,"armor":4.0,"width":0.8,"height":1.9},
++{"id":"born_in_chaos_v1:thornshell_crab","template":"minecraft:cow","max_health":25.0,"attack_damage":4.0,"movement_speed":0.25,"follow_range":14.0,"armor":14.0,"width":0.9,"height":1.0},
++{"id":"born_in_chaos_v1:zombie_bruiser","template":"minecraft:zombie","max_health":60.0,"attack_damage":6.0,"movement_speed":0.26,"follow_range":30.0,"armor":2.0,"width":0.9,"height":2.5},
++{"id":"born_in_chaos_v1:zombie_clown","template":"minecraft:zombie","max_health":35.0,"attack_damage":3.0,"movement_speed":0.21,"follow_range":25.0,"armor":4.0,"width":0.8,"height":1.9},
++{"id":"born_in_chaos_v1:zombie_clown_not_despawn","template":"minecraft:zombie","max_health":60.0,"attack_damage":5.0,"movement_speed":0.21,"follow_range":25.0,"armor":4.0,"width":0.8,"height":1.9},
++{"id":"born_in_chaos_v1:zombie_fisherman","template":"minecraft:zombie","max_health":25.0,"attack_damage":4.0,"movement_speed":0.2,"follow_range":35.0,"armor":4.0,"width":0.6,"height":1.9},
++{"id":"born_in_chaos_v1:zombie_lumberjack","template":"minecraft:zombie","max_health":25.0,"attack_damage":9.0,"movement_speed":0.2,"follow_range":35.0,"armor":4.0,"width":0.6,"height":1.9},
++{"id":"cataclysm:amethyst_crab","template":"minecraft:zombie","max_health":200.0,"attack_damage":13.0,"movement_speed":0.2800000011920929,"follow_range":20.0,"armor":10.0,"width":2.5,"height":2.6},
++{"id":"cataclysm:aptrgangr","template":"minecraft:zombie","max_health":160.0,"attack_damage":18.0,"movement_speed":0.2800000011920929,"follow_range":30.0,"armor":10.0,"width":2.4,"height":4.0},
++{"id":"cataclysm:cindaria","template":"minecraft:zombie","max_health":60.0,"attack_damage":7.0,"movement_speed":0.2800000011920929,"follow_range":30.0,"width":0.6,"height":2.3},
++{"id":"cataclysm:clawdian","template":"minecraft:zombie","max_health":225.0,"attack_damage":16.0,"movement_speed":0.2800000011920929,"follow_range":30.0,"armor":12.0,"width":2.5,"height":4.5},
++{"id":"cataclysm:coral_golem","template":"minecraft:zombie","max_health":110.0,"attack_damage":11.0,"movement_speed":0.2800000011920929,"follow_range":20.0,"armor":5.0,"width":2.5,"height":2.7},
++{"id":"cataclysm:coralssus","template":"minecraft:zombie","max_health":160.0,"attack_damage":10.0,"movement_speed":0.2800000011920929,"follow_range":30.0,"armor":5.0,"width":2.75,"height":2.85},
++{"id":"cataclysm:deepling","template":"minecraft:cod","max_health":26.0,"attack_damage":4.0,"movement_speed":0.27000001072883606,"follow_range":20.0,"width":0.6,"height":2.3},
++{"id":"cataclysm:deepling_angler","template":"minecraft:cod","max_health":30.0,"attack_damage":4.0,"movement_speed":0.27000001072883606,"follow_range":20.0,"width":0.65,"height":2.45},
++{"id":"cataclysm:deepling_brute","template":"minecraft:zombie","max_health":60.0,"attack_damage":5.0,"movement_speed":0.28999999165534973,"follow_range":20.0,"armor":8.0,"width":0.7,"height":2.6},
++{"id":"cataclysm:deepling_priest","template":"minecraft:cod","max_health":45.0,"attack_damage":4.0,"movement_speed":0.27000001072883606,"follow_range":20.0,"width":0.6,"height":2.3},
++{"id":"cataclysm:deepling_warlock","template":"minecraft:zombie","max_health":45.0,"attack_damage":4.0,"movement_speed":0.27000001072883606,"follow_range":20.0,"width":0.6,"height":2.3},
++{"id":"cataclysm:draugr","template":"minecraft:zombie","max_health":28.0,"attack_damage":4.0,"movement_speed":0.25,"follow_range":30.0,"armor":3.0,"width":0.6,"height":1.95},
++{"id":"cataclysm:drowned_host","template":"minecraft:zombie","max_health":20.0,"attack_damage":3.0,"movement_speed":0.23000000417232513,"follow_range":20.0,"armor":2.0,"width":0.6,"height":1.95},
++{"id":"cataclysm:elite_draugr","template":"minecraft:zombie","max_health":32.0,"attack_damage":5.0,"movement_speed":0.27000001072883606,"follow_range":30.0,"armor":3.0,"width":0.8,"height":2.6},
++{"id":"cataclysm:ender_golem","template":"minecraft:zombie","max_health":150.0,"attack_damage":10.0,"movement_speed":0.2800000011920929,"follow_range":20.0,"armor":12.0,"width":2.5,"height":3.5},
++{"id":"cataclysm:endermaptera","template":"minecraft:zombie","max_health":16.0,"attack_damage":4.0,"movement_speed":0.27000001072883606,"armor":6.0,"width":1.2,"height":0.8},
++{"id":"cataclysm:hippocamtus","template":"minecraft:zombie","max_health":85.0,"attack_damage":10.0,"movement_speed":0.2800000011920929,"follow_range":30.0,"armor":15.0,"width":0.95,"height":3.0},
++{"id":"cataclysm:ignited_berserker","template":"minecraft:zombie","max_health":65.0,"attack_damage":7.5,"movement_speed":0.3199999928474426,"follow_range":20.0,"armor":8.0,"width":1.0,"height":2.4},
++{"id":"cataclysm:ignited_revenant","template":"minecraft:zombie","max_health":80.0,"attack_damage":6.0,"movement_speed":0.2800000011920929,"follow_range":20.0,"armor":12.0,"width":1.6,"height":2.8},
++{"id":"cataclysm:kobolediator","template":"minecraft:zombie","max_health":180.0,"attack_damage":14.0,"movement_speed":0.2800000011920929,"follow_range":30.0,"armor":10.0,"width":2.4,"height":4.4},
++{"id":"cataclysm:koboleton","template":"minecraft:zombie","max_health":25.0,"attack_damage":3.0,"movement_speed":0.4000000059604645,"follow_range":15.0,"armor":0.0,"width":0.85,"height":1.6},
++{"id":"cataclysm:lionfish","template":"minecraft:zombie","max_health":12.0,"attack_damage":2.0,"movement_speed":0.3,"width":0.6,"height":0.55},
++{"id":"cataclysm:modern_remnant","template":"minecraft:cow","max_health":150.0,"attack_damage":6.0,"movement_speed":0.4000000059604645,"follow_range":32.0,"armor":5.0,"width":0.75,"height":0.42},
++{"id":"cataclysm:netherite_ministrosity","template":"minecraft:cow","max_health":120.0,"movement_speed":0.4000000059604645,"follow_range":32.0,"armor":5.0,"width":0.5,"height":0.9},
++{"id":"cataclysm:royal_draugr","template":"minecraft:zombie","max_health":30.0,"attack_damage":5.0,"movement_speed":0.27000001072883606,"follow_range":30.0,"armor":5.0,"width":0.975,"height":2.05},
++{"id":"cataclysm:symbiocto","template":"minecraft:zombie","max_health":16.0,"attack_damage":3.0,"movement_speed":0.30000001192092896,"follow_range":16.0,"width":1.1,"height":0.95},
++{"id":"cataclysm:the_baby_leviathan","template":"minecraft:cow","max_health":120.0,"attack_damage":4.0,"movement_speed":0.20000000298023224,"follow_range":32.0,"armor":5.0,"width":0.75,"height":0.42},
++{"id":"cataclysm:the_prowler","template":"minecraft:zombie","max_health":160.0,"attack_damage":14.0,"movement_speed":0.2800000011920929,"follow_range":30.0,"armor":10.0,"width":2.5,"height":2.75},
++{"id":"cataclysm:the_watcher","template":"minecraft:zombie","max_health":25.0,"attack_damage":5.0,"movement_speed":0.2800000011920929,"follow_range":20.0,"armor":5.0,"width":0.85,"height":0.85},
++{"id":"cataclysm:urchinkin","template":"minecraft:zombie","max_health":12.0,"attack_damage":3.0,"movement_speed":0.3700000047683716,"follow_range":20.0,"width":0.7,"height":0.7},
++{"id":"cataclysm:wadjet","template":"minecraft:zombie","max_health":150.0,"attack_damage":11.0,"movement_speed":0.2800000011920929,"follow_range":30.0,"armor":5.0,"width":0.85,"height":3.4},
++{"id":"graveyard:acolyte","template":"minecraft:zombie","max_health":24.0,"attack_damage":5.0,"movement_speed":0.3499999940395355,"follow_range":12.0,"armor":2.0,"width":0.6,"height":1.9},
++{"id":"graveyard:corrupted_evoker","template":"minecraft:zombie","max_health":24.0,"attack_damage":5.0,"movement_speed":0.3499999940395355,"follow_range":12.0,"armor":2.0,"width":0.6,"height":1.9},
++{"id":"graveyard:corrupted_pillager","template":"minecraft:zombie","max_health":24.0,"attack_damage":3.0,"movement_speed":0.3499999940395355,"follow_range":12.0,"width":0.6,"height":1.9},
++{"id":"graveyard:corrupted_vindicator","template":"minecraft:zombie","max_health":24.0,"attack_damage":5.0,"movement_speed":0.3499999940395355,"follow_range":12.0,"armor":2.0,"width":0.6,"height":1.9},
++{"id":"graveyard:crow","template":"minecraft:vex","max_health":6.0,"movement_speed":0.2,"follow_range":32.0,"width":0.45,"height":0.55},
++{"id":"graveyard:ghoul","template":"minecraft:zombie","attack_damage":4.0,"movement_speed":0.175,"follow_range":30.0,"armor":3.0,"width":0.8,"height":2.1},
++{"id":"graveyard:ghouling","template":"minecraft:zombie","max_health":50.0,"attack_damage":6.5,"movement_speed":0.31,"follow_range":35.0,"armor":5.0,"width":0.7,"height":2.0},
++{"id":"graveyard:magpie","template":"minecraft:vex","max_health":6.0,"movement_speed":0.2,"follow_range":32.0,"width":0.4,"height":0.5},
++{"id":"graveyard:nightmare","template":"minecraft:zombie","max_health":45.0,"attack_damage":10.0,"movement_speed":0.19,"follow_range":64.0,"armor":3.0,"width":0.6,"height":2.6},
++{"id":"graveyard:raven","template":"minecraft:vex","max_health":6.0,"movement_speed":0.2,"follow_range":32.0,"width":0.5,"height":0.6},
++{"id":"graveyard:reaper","template":"minecraft:zombie","max_health":20.0,"attack_damage":4.0,"width":0.5,"height":1.4},
++{"id":"graveyard:revenant","template":"minecraft:zombie","max_health":25.0,"attack_damage":3.5,"movement_speed":0.155,"follow_range":25.0,"armor":2.0,"width":0.6,"height":1.9},
++{"id":"graveyard:skeleton_creeper","template":"minecraft:skeleton","movement_speed":0.29,"width":0.6,"height":1.7},
++{"id":"graveyard:wraith","template":"minecraft:phantom","max_health":27.5,"attack_damage":6.5,"movement_speed":0.2,"width":0.6,"height":1.8},
++{"id":"mowziesmobs:bluff","template":"minecraft:phantom","max_health":45.0,"attack_damage":18.0,"movement_speed":0.23000000417232513,"follow_range":32.0,"width":0.6,"height":1.8},
++{"id":"mowziesmobs:elokosa_howler","template":"minecraft:zombie","max_health":20.0,"attack_damage":6.0,"movement_speed":0.20000000298023224,"follow_range":32.0,"width":0.95,"height":1.7},
++{"id":"mowziesmobs:foliaath","template":"minecraft:zombie","max_health":10.0,"attack_damage":8.0,"width":0.5,"height":2.5},
++{"id":"mowziesmobs:naga","template":"minecraft:vex","max_health":30.0,"attack_damage":4.0,"movement_speed":12.0,"follow_range":40.0,"width":3.0,"height":1.0},
++{"id":"mowziesmobs:umvuthana","template":"minecraft:zombie","max_health":8.0,"attack_damage":3.0},
++{"id":"mowziesmobs:umvuthana_crane","template":"minecraft:zombie","max_health":8.0,"attack_damage":3.0},
++{"id":"mowziesmobs:umvuthana_raptor","template":"minecraft:zombie","max_health":10.0,"attack_damage":6.0},
++{"id":"naturalist:alligator","template":"minecraft:cod","max_health":30.0,"attack_damage":8.0,"movement_speed":0.2,"width":1.8,"height":0.8},
++{"id":"naturalist:anglerfish","template":"minecraft:cod","max_health":8.0,"attack_damage":2.0,"movement_speed":1.2,"width":0.9,"height":0.8},
++{"id":"naturalist:ant","template":"minecraft:fox","max_health":6.0,"attack_damage":2.0,"movement_speed":0.2,"follow_range":20.0,"width":0.6,"height":0.5},
++{"id":"naturalist:bass","template":"minecraft:cod","max_health":3.0,"attack_damage":1.0,"width":0.3,"height":0.4},
++{"id":"naturalist:bear","template":"minecraft:wolf","max_health":30.0,"attack_damage":6.0,"movement_speed":0.25,"follow_range":20.0,"width":1.4,"height":1.7},
++{"id":"naturalist:bird","template":"minecraft:vex","max_health":6.0,"movement_speed":0.2,"width":0.5,"height":0.6},
++{"id":"naturalist:black_bear","template":"minecraft:wolf","max_health":24.0,"attack_damage":5.0,"movement_speed":0.25,"follow_range":20.0,"width":1.3,"height":1.3},
++{"id":"naturalist:blobfish","template":"minecraft:cod","max_health":3.0,"attack_damage":1.0,"movement_speed":1.0,"width":0.8,"height":0.4},
++{"id":"naturalist:boar","template":"minecraft:wolf","max_health":24.0,"attack_damage":4.0,"movement_speed":0.25,"follow_range":16.0,"width":0.9,"height":0.9},
++{"id":"naturalist:butterfly","template":"minecraft:vex","max_health":3.0,"movement_speed":0.30000001192092896,"width":0.7,"height":0.6},
++{"id":"naturalist:capybara","template":"minecraft:cow","max_health":14.0,"movement_speed":0.2,"width":0.9,"height":0.9},
++{"id":"naturalist:caterpillar","template":"minecraft:rabbit","max_health":3.0,"movement_speed":0.10000000149011612,"width":0.4,"height":0.4},
++{"id":"naturalist:catfish","template":"minecraft:cod","max_health":6.0,"attack_damage":1.0,"width":0.7,"height":0.4},
++{"id":"naturalist:clam","template":"minecraft:cod","max_health":30.0,"movement_speed":0.0,"width":1.0,"height":0.6},
++{"id":"naturalist:crab","template":"minecraft:rabbit","max_health":8.0,"attack_damage":2.0,"movement_speed":0.15,"width":0.5,"height":0.6},
++{"id":"naturalist:deer","template":"minecraft:cow","max_health":10.0,"movement_speed":0.20000000298023224,"width":1.3,"height":1.6},
++{"id":"naturalist:desert_scorpion","template":"minecraft:fox","max_health":12.0,"attack_damage":2.0,"movement_speed":0.27,"width":0.7,"height":0.3},
++{"id":"naturalist:duck","template":"minecraft:cow","max_health":4.0,"movement_speed":0.25,"width":0.6,"height":1.0},
++{"id":"naturalist:elephant","template":"minecraft:wolf","max_health":100.0,"attack_damage":12.0,"movement_speed":0.2,"follow_range":15.0,"width":2.5,"height":3.5},
++{"id":"naturalist:firefly","template":"minecraft:vex","max_health":4.0,"movement_speed":0.30000001192092896,"width":0.7,"height":0.6},
++{"id":"naturalist:giant_isopod","template":"minecraft:rabbit","max_health":12.0,"movement_speed":0.4,"width":0.6,"height":0.4},
++{"id":"naturalist:giraffe","template":"minecraft:cow","max_health":32.0,"movement_speed":0.25,"width":1.9,"height":5.4},
++{"id":"naturalist:great_white_shark","template":"minecraft:cod","max_health":80.0,"attack_damage":8.0,"movement_speed":1.0,"width":1.4,"height":1.6},
++{"id":"naturalist:hedgehog","template":"minecraft:rabbit","max_health":12.0,"movement_speed":0.2,"width":0.6,"height":0.5},
++{"id":"naturalist:hippo","template":"minecraft:wolf","max_health":70.0,"attack_damage":9.0,"movement_speed":0.2,"follow_range":20.0,"width":1.8,"height":1.8},
++{"id":"naturalist:jellyfish","template":"minecraft:cod","max_health":3.0,"movement_speed":0.5,"width":1.0,"height":1.0},
++{"id":"naturalist:jungle_scorpion","template":"minecraft:wolf","max_health":16.0,"attack_damage":3.0,"movement_speed":0.27,"width":1.2,"height":1.0},
++{"id":"naturalist:komodo_dragon","template":"minecraft:wolf","max_health":30.0,"attack_damage":5.0,"movement_speed":0.2,"width":1.3,"height":0.7},
++{"id":"naturalist:lion","template":"minecraft:wolf","max_health":30.0,"attack_damage":7.0,"movement_speed":0.25,"follow_range":32.0,"width":1.5,"height":1.8},
++{"id":"naturalist:lizard","template":"minecraft:cow","max_health":8.0,"attack_damage":2.0,"movement_speed":0.30000001192092896,"width":0.8,"height":0.5},
++{"id":"naturalist:mammoth","template":"minecraft:wolf","max_health":120.0,"attack_damage":14.0,"movement_speed":0.2,"follow_range":15.0,"width":2.5,"height":4.0},
++{"id":"naturalist:mole","template":"minecraft:rabbit","max_health":8.0,"movement_speed":0.2,"width":0.7,"height":0.65},
++{"id":"naturalist:ostrich","template":"minecraft:wolf","max_health":30.0,"attack_damage":4.0,"movement_speed":0.24,"width":1.2,"height":2.5},
++{"id":"naturalist:piranha","template":"minecraft:cod","max_health":6.0,"attack_damage":2.0,"movement_speed":1.2,"width":0.5,"height":0.6},
++{"id":"naturalist:rat","template":"minecraft:cow","max_health":6.0,"movement_speed":0.2,"width":0.9,"height":0.6},
++{"id":"naturalist:ray","template":"minecraft:cod","max_health":14.0,"attack_damage":2.0,"movement_speed":1.0,"width":1.0,"height":0.4},
++{"id":"naturalist:rhino","template":"minecraft:wolf","max_health":60.0,"attack_damage":10.0,"movement_speed":0.2,"follow_range":16.0,"width":2.5,"height":3.0},
++{"id":"naturalist:snail","template":"minecraft:rabbit","max_health":3.0,"movement_speed":0.05000000074505806,"width":0.7,"height":0.7},
++{"id":"naturalist:snake","template":"minecraft:fox","max_health":12.0,"attack_damage":3.0,"movement_speed":0.18,"follow_range":20.0,"width":0.6,"height":0.7},
++{"id":"naturalist:starfish","template":"minecraft:cod","max_health":4.0,"movement_speed":0.0,"width":0.6,"height":0.3},
++{"id":"naturalist:tiger","template":"minecraft:wolf","max_health":32.0,"attack_damage":8.0,"movement_speed":0.25,"follow_range":32.0,"width":1.5,"height":1.8},
++{"id":"naturalist:tortoise","template":"minecraft:cow","max_health":30.0,"attack_damage":2.0,"movement_speed":0.17000000178813934,"width":1.2,"height":0.875},
++{"id":"naturalist:turkey","template":"minecraft:wolf","max_health":6.0,"attack_damage":2.0,"movement_speed":0.25,"width":0.6,"height":0.8},
++{"id":"naturalist:vulture","template":"minecraft:vex","max_health":14.0,"attack_damage":4.0,"movement_speed":0.30000001192092896,"width":0.9,"height":0.5},
++{"id":"naturalist:whale","template":"minecraft:cod","max_health":80.0,"movement_speed":0.6,"follow_range":24.0,"width":3.0,"height":2.5},
++{"id":"naturalist:zebra","template":"minecraft:cow","width":1.3965,"height":1.5}
++]}
 diff --git a/crates/horizon-client/src/mobs/render.rs b/crates/horizon-client/src/mobs/render.rs
 index c1c77ae..e86cf20 100644
 --- a/crates/horizon-client/src/mobs/render.rs
@@ -19434,7 +20025,7 @@ index c1c77ae..e86cf20 100644
          light,
          data,
 diff --git a/crates/horizon-client/src/mod_content.rs b/crates/horizon-client/src/mod_content.rs
-index f8dbe34..7f37928 100644
+index f8dbe34..1b72cce 100644
 --- a/crates/horizon-client/src/mod_content.rs
 +++ b/crates/horizon-client/src/mod_content.rs
 @@ -36,6 +36,25 @@ mod reuse;
@@ -19506,7 +20097,7 @@ index f8dbe34..7f37928 100644
  struct Plan<'a> {
      blocks: Vec<NewBlock<'a>>,
      items: Vec<NewItem>,
-+    native_entities: Vec<&'static str>,
++    native_entities: Vec<String>,
      /// Vanilla's state count (the tables' length before).
      states: usize,
      /// Each vanilla block's default state.
@@ -19598,7 +20189,7 @@ index f8dbe34..7f37928 100644
                      .collect();
              }
          }
-@@ -518,25 +581,48 @@ impl<'a> Plan<'a> {
+@@ -518,25 +581,51 @@ impl<'a> Plan<'a> {
          }
          for m in &sorted {
              for i in &m.content.items {
@@ -19640,13 +20231,16 @@ index f8dbe34..7f37928 100644
 +            mods.iter().any(|m| m.content.namespaces.iter().any(|ns| ns == namespace))
 +        };
 +        // Append new families so existing BOMD protocol IDs remain stable.
-+        let mut native_entities = Vec::new();
++        let mut native_entities: Vec<String> = Vec::new();
 +        if owns(crate::mobs::native_boss::NAMESPACE) {
-+            native_entities.extend(crate::mobs::native_boss::ENTITY_IDS);
++            native_entities.extend(crate::mobs::native_boss::ENTITY_IDS.map(str::to_owned));
 +        }
 +        if owns(crate::mobs::mowzie_native::NAMESPACE) {
-+            native_entities.extend(crate::mobs::mowzie_native::ENTITY_IDS);
++            native_entities.extend(crate::mobs::mowzie_native::ENTITY_IDS.map(str::to_owned));
 +        }
++        // The data-declared mobs follow the bespoke ones, from the built-in table only, so a
++        // root's ids never depend on a file beside it (`native_generic`).
++        native_entities.extend(crate::mobs::native_generic::entity_ids(&owns));
          Ok(Plan {
              blocks,
              items,
@@ -19654,7 +20248,7 @@ index f8dbe34..7f37928 100644
              states: names.len(),
              defaults,
              sounds,
-@@ -587,13 +673,18 @@ impl<'a> Plan<'a> {
+@@ -587,13 +676,18 @@ impl<'a> Plan<'a> {
          }
          for b in &self.blocks {
              let renames = self.renames(b);
@@ -19674,7 +20268,7 @@ index f8dbe34..7f37928 100644
                      (Rows::Gameplay, _) => {
                          row.set("id", J::Num((b.rename.first + i as u32).into()));
                          if !b.decl.item {
-@@ -615,6 +706,12 @@ impl<'a> Plan<'a> {
+@@ -615,6 +709,12 @@ impl<'a> Plan<'a> {
                      (Rows::FullBlock, None) if b.open_collision => {
                          row = J::Bool(false);
                      }
@@ -19687,7 +20281,7 @@ index f8dbe34..7f37928 100644
                      _ => {}
                  }
                  emit(row)?;
-@@ -679,6 +776,13 @@ impl<'a> Plan<'a> {
+@@ -679,6 +779,13 @@ impl<'a> Plan<'a> {
  
      /// The declared properties, on a gameplay row.
      fn override_gameplay(&self, b: &NewBlock, row: &mut J) {
@@ -19701,7 +20295,7 @@ index f8dbe34..7f37928 100644
          let p = &b.decl.properties;
          if let Some(v) = p.hardness {
              row.set("hardness", J::f64(v as f64));
-@@ -856,9 +960,12 @@ impl<'a> Plan<'a> {
+@@ -856,9 +963,12 @@ impl<'a> Plan<'a> {
              }
              "model-states.json" => {
                  self.names(doc, false);
@@ -19715,7 +20309,7 @@ index f8dbe34..7f37928 100644
                  }
              }
              "landing-definitions.json" | "worldgen/blocks/survival-rules.json" => {
-@@ -868,10 +975,15 @@ impl<'a> Plan<'a> {
+@@ -868,10 +978,15 @@ impl<'a> Plan<'a> {
              "render-definitions.json" => {
                  self.names(doc, true);
                  for b in &self.blocks {
@@ -19735,7 +20329,7 @@ index f8dbe34..7f37928 100644
                      }
                  }
                  self.server_render(doc);
-@@ -884,18 +996,32 @@ impl<'a> Plan<'a> {
+@@ -884,18 +999,29 @@ impl<'a> Plan<'a> {
              }
              "items.json" => self.items(doc, true)?,
              "registries.json" => {
@@ -19749,10 +20343,7 @@ index f8dbe34..7f37928 100644
                      .iter()
                      .map(|b| b.decl.id.clone())
                      .chain(self.server.iter().map(|b| b.name.clone()));
-+                let new_entities = self
-+                    .native_entities
-+                    .iter()
-+                    .map(|id| (*id).to_owned());
++                let new_entities = self.native_entities.iter().cloned();
 +                let new_block_entities = self
 +                    .native_create_entities()
 +                    .into_iter()
@@ -19775,7 +20366,7 @@ index f8dbe34..7f37928 100644
                      ids.extend(new_blocks());
                  }
 +                if let Some(J::Arr(ids)) = doc.at("by_registry/minecraft:entity_type/ids") {
-+                    ids.extend(self.native_entities.iter().map(|id| J::Str((*id).into())));
++                    ids.extend(self.native_entities.iter().map(|id| J::Str(id.clone())));
 +                }
              }
              "mob-data.json" => {}
@@ -19869,6 +20460,34 @@ index f8dbe34..7f37928 100644
      Ok(out)
  }
  
+@@ -2764,6 +2911,12 @@ fn stamp(base: &Path, mods: &[ContentMod], server_table: Option<&Path>) -> Resul
+         "server blocks {:x}",
+         Sha256::digest(include_str!("mod_content_server.rs").as_bytes())
+     ));
++    // The data-declared mobs' table and filter decide the entity ids a root appends.
++    parts.push(format!(
++        "native mobs {:x} {:x}",
++        Sha256::digest(crate::mobs::native_generic::BUILTIN_JSON.as_bytes()),
++        Sha256::digest(include_str!("mobs/native_generic.rs").as_bytes())
++    ));
+     let base = std::path::absolute(base)?;
+     parts.push(
+         String::from_utf8_lossy(&fs::read(base.join("horizon-resources.json"))?).into_owned(),
+diff --git a/crates/horizon-client/src/mod_content/reuse.rs b/crates/horizon-client/src/mod_content/reuse.rs
+index c50417d..eb9ad4d 100644
+--- a/crates/horizon-client/src/mod_content/reuse.rs
++++ b/crates/horizon-client/src/mod_content/reuse.rs
+@@ -68,6 +68,10 @@ fn input_key(
+     use sha2::{Digest, Sha256};
+     key.extend_from_slice(&Sha256::digest(include_bytes!("../mod_content.rs")));
+     key.extend_from_slice(&Sha256::digest(include_bytes!("../mod_content_server.rs")));
++    key.extend_from_slice(&Sha256::digest(
++        crate::mobs::native_generic::BUILTIN_JSON.as_bytes(),
++    ));
++    key.extend_from_slice(&Sha256::digest(include_bytes!("../mobs/native_generic.rs")));
+     key.extend_from_slice(include_bytes!("reuse.rs"));
+     Some(key)
+ }
 diff --git a/crates/horizon-client/src/mod_content_server.rs b/crates/horizon-client/src/mod_content_server.rs
 index 9f535c0..3b5ab73 100644
 --- a/crates/horizon-client/src/mod_content_server.rs
@@ -19888,7 +20507,7 @@ index 9f535c0..3b5ab73 100644
          for (key, value) in &properties {
              let at = match schema.iter().position(|(k, _)| k == key) {
 diff --git a/crates/horizon-client/src/mod_content_tests.rs b/crates/horizon-client/src/mod_content_tests.rs
-index 504f2c1..5ac8111 100644
+index 504f2c1..bbe8e18 100644
 --- a/crates/horizon-client/src/mod_content_tests.rs
 +++ b/crates/horizon-client/src/mod_content_tests.rs
 @@ -1262,7 +1262,8 @@ fn server_base(base: &Path) {
@@ -19956,13 +20575,13 @@ index 504f2c1..5ac8111 100644
  /// A mod with a declared block, and blockstates for a chair (no cube), a
  /// brick (a cube through vanilla's parents) and an Every Compat chair.
  fn furniture_mod(dir: &Path) -> ContentMod {
-@@ -1755,6 +1804,97 @@ fn tag_entries_naming_missing_vanilla_tags_are_dropped() {
+@@ -1755,6 +1804,107 @@ fn tag_entries_naming_missing_vanilla_tags_are_dropped() {
      fs::remove_dir_all(&dir).unwrap();
  }
  
 +#[test]
 +fn mowzie_boss_types_extend_the_wire_and_command_registries() {
-+    use crate::{content_identity, mobs::{mowzie_native, native_boss}};
++    use crate::{content_identity, mobs::{mowzie_native, native_boss, native_generic}};
 +
 +    let scratch = std::env::temp_dir().join(format!("horizon-mowzie-registry-{}", std::process::id()));
 +    let _ = fs::remove_dir_all(&scratch);
@@ -19990,7 +20609,17 @@ index 504f2c1..5ac8111 100644
 +    ]);
 +    let out = scratch.join("out");
 +    build_with_server(&base, &[mowzie, bomd], None, &out).unwrap();
-+    let ids: Vec<_> = native_boss::ENTITY_IDS.into_iter().chain(mowzie_native::ENTITY_IDS).collect();
++    // Mowzie's data-declared mobs follow both boss families, which keep their protocol ids.
++    let generic = native_generic::entity_ids(|namespace| {
++        [native_boss::NAMESPACE, mowzie_native::NAMESPACE].contains(&namespace)
++    });
++    assert!(!generic.is_empty());
++    assert!(generic.iter().all(|id| id.starts_with("mowziesmobs:")));
++    let ids: Vec<&str> = native_boss::ENTITY_IDS
++        .into_iter()
++        .chain(mowzie_native::ENTITY_IDS)
++        .chain(generic.iter().map(String::as_str))
++        .collect();
 +    assert!(ids.contains(&native_boss::VOID_BLOSSOM));
 +    assert_eq!(fs::read_to_string(out.join(content_identity::ENTITY_MARKER)).unwrap(), ids.join("\n"));
 +    let read = |name: &str| -> serde_json::Value {

@@ -4,6 +4,7 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
+import time
 import os
 from pathlib import Path
 import re
@@ -208,16 +209,36 @@ def converted_recipe(ctl, wait, home, evidence, *, console=None):
         except Exception as error:
             report[kind] = {'sample': sample, 'error': f'{type(error).__name__}: {error}'}
         finally:
-            for step in (lambda: ctl('close'), lambda: command(f'clear {target}'),
-                         lambda: command(f'gamemode creative {target}')):
-                try:
-                    step()
-                except ValueError:
-                    pass
+            clear_after_craft(ctl, wait, command, target, name)
     failed = [kind for kind, row in report.items() if 'error' in row]
     if failed or not report:
         raise RuntimeError(f'Converted recipes did not craft: {json.dumps(report)[:1500]}')
     return report
+
+
+def clear_after_craft(ctl, wait, command, target, name):
+    # Closing the screen hands the crafting grid back to the inventory. On a
+    # dedicated server that close packet can land after a console `clear`, so
+    # wait for the screen to go, let the server catch up, and clear until empty.
+    try:
+        ctl('close')
+    except ValueError:
+        pass
+    wait(f'recipe-{name}-closed', lambda: ctl('status'), lambda s: s['screen'] == 'playing')
+    time.sleep(1.0)
+    for attempt in range(3):
+        command(f'clear {target}')
+        try:
+            wait(f'recipe-{name}-cleared-{attempt}', lambda: ctl('inventory'),
+                 lambda x: not any(x['counts'].values()), timeout=5)
+        except RuntimeError:
+            continue
+        time.sleep(1.0)
+        if not any(ctl('inventory')['counts'].values()):
+            break
+    else:
+        raise RuntimeError(f'Recipe leftovers stayed after clear: {ctl("inventory")["counts"]}')
+    command(f'gamemode creative {target}')
 
 
 def craft_sample(ctl, wait, sample, evidence, kind, command, target):
