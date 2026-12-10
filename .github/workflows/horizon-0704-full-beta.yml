@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   HORIZON_BASE_SHA: dadcba5bd1b839a942b01b864ef157eb5c7070ca
-  HORIZON_PATCH_SHA256: 455016f9cc03e297cc14d4951c47bd62c82b8c4d164c944cc1b92a1bd304e6d1
+  HORIZON_PATCH_SHA256: 167e1544cc374e5cb72afc11eab128a38c592379bea728231519cb3d71e8b2ce
   RUSTC_PIN: '1.100.1'
   CARGO_BUILD_JOBS: '4'
   CARGO_INCREMENTAL: '0'
@@ -101,6 +101,10 @@ jobs:
             >"$evidence/creative-sync-unit.log" 2>&1
           grep -Eq '^test game::remote::.*a_survival_click_is_not_sent_as_a_creative_edit_over_a_slot_the_server_filled \.\.\. ok$' \
             "$evidence/creative-sync-unit.log"
+          cargo test --locked -p horizon-client --bin horizon-client aero_flight_tests \
+            >"$evidence/aero-flight-unit.log" 2>&1
+          grep -Eq '^test game::ship::aero_flight_tests::.* \.\.\. ok$' "$evidence/aero-flight-unit.log"
+          grep -Eq '^test sublevel::encode::.* \.\.\. ok$' "$evidence/client-unit.log"
           # Stamped by the patch, not the commit, so a scenario-only candidate keeps the cached build.
           export HORIZON_VERSION="ci-${HORIZON_PATCH_SHA256:0:12}"
           cargo build --locked --profile fast -p horizon-client --bin horizon-client --bin horizon-ctl \

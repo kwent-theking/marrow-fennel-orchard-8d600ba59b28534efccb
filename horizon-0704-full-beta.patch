@@ -1020,7 +1020,7 @@ index fbb1363..7ed8357 100644
      // target come back with the mob.
      if persistent_anger(m.species()) {
 diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
-index 5d11854..1a769ea 100644
+index 5d11854..17e7e2f 100644
 --- a/crates/horizon-client/src/game.rs
 +++ b/crates/horizon-client/src/game.rs
 @@ -43,6 +43,10 @@ mod creaking;
@@ -1051,7 +1051,17 @@ index 5d11854..1a769ea 100644
  mod jukebox;
  mod kinetics;
  mod lan;
-@@ -1247,6 +1254,8 @@ struct WorldRest {
+@@ -177,7 +184,9 @@ mod server_travel;
+ mod shader_packs;
+ mod shelf;
+ mod shield;
++mod ship;
+ mod ship_interaction;
++mod ships;
+ mod shoulders;
+ mod sign_edit;
+ mod sniffers;
+@@ -1247,6 +1256,8 @@ struct WorldRest {
      mob_data: horizon_client::mobs::MobData,
      providers: Providers,
      block_entity_render: horizon_client::block_entity_render::BlockEntityRenderer,
@@ -1060,7 +1070,7 @@ index 5d11854..1a769ea 100644
      animate: horizon_client::animate_tick::AnimateTables,
      fog: horizon_client::fog::FogTables,
      music: horizon_client::music::MusicTables,
-@@ -1372,6 +1381,8 @@ impl UiResources {
+@@ -1372,6 +1383,8 @@ impl UiResources {
          let started = Instant::now();
          // The textures of the modded client's model dump (mobs/modded), if there is one.
          horizon_client::hud::set_mod_entity_textures(horizon_client::mobs::modded::textures_dir());
@@ -1069,7 +1079,7 @@ index 5d11854..1a769ea 100644
          let mut atlas = HudAtlas::build_over_with_cap(root, defaults, mod_texture_cap)?;
          atlas.compact_pixels();
          let resources = Self {
-@@ -1589,8 +1600,12 @@ fn select_creative_tab(
+@@ -1589,8 +1602,12 @@ fn select_creative_tab(
      tab: usize,
  ) {
      creative.select(tab);
@@ -1083,16 +1093,18 @@ index 5d11854..1a769ea 100644
      clicks.skip_release();
  }
  
-@@ -1810,6 +1825,8 @@ struct Game<'a> {
+@@ -1810,6 +1827,10 @@ struct Game<'a> {
      spawn_wait: Vec<(i32, i32)>,
      mobs: Vec<Mob>,
      creatures: creatures::Creatures,
 +    create_machines: create_machines::CreateMachines,
 +    create_presses: create_press::CreatePresses,
++    /// Native flight's ships (game/ships.rs), with `HORIZON_NATIVE_FLIGHT=1`.
++    ships: ships::Ships,
      sculk: sculk::SculkState,
      raiding: raids::Raiding,
      attack_ticks: u32,
-@@ -2058,6 +2075,7 @@ struct Game<'a> {
+@@ -2058,6 +2079,7 @@ struct Game<'a> {
      recipe_tables: native_recipes::RecipeTables,
      /// The item panel beside container screens (`game/native_panel.rs`).
      panel: native_panel::Panel,
@@ -1100,7 +1112,7 @@ index 5d11854..1a769ea 100644
      /// Horizon's own shader pack, while one is picked (`game/native_shaders.rs`).
      native_shaders: native_shaders::NativeShaders,
      /// Meshed sections waiting for an upload budget (Horizon settings).
-@@ -4739,6 +4757,10 @@ impl Game<'_> {
+@@ -4739,6 +4761,10 @@ impl Game<'_> {
                  self.swing_arm();
                  return Ok(true);
              }
@@ -1111,7 +1123,7 @@ index 5d11854..1a769ea 100644
              if self.use_pumpkin(hit.pos, hit.face, held.as_ref())? {
                  self.swing_arm();
                  return Ok(true);
-@@ -4850,6 +4872,16 @@ impl Game<'_> {
+@@ -4850,6 +4876,16 @@ impl Game<'_> {
          {
              return Ok(false);
          }
@@ -1128,7 +1140,7 @@ index 5d11854..1a769ea 100644
          // ItemStack.useOn: after the block's own useItemOn/useWithoutItem
          // passed. DebugStickItem.useOn cycles the selected property.
          if let Some(hit) = block_hit
-@@ -5001,6 +5033,11 @@ impl Game<'_> {
+@@ -5001,6 +5037,11 @@ impl Game<'_> {
              return Ok(true);
          };
          let target = [pos.x, pos.y, pos.z];
@@ -1140,7 +1152,7 @@ index 5d11854..1a769ea 100644
          let state = self.apply_item_block_state(target, state, &stack)?;
          if let Some(entity) = BlockEntity::for_block(&self.res.facts().get(state).name) {
              let key = (target[0], target[1], target[2]);
-@@ -6012,6 +6049,7 @@ impl Game<'_> {
+@@ -6012,6 +6053,7 @@ impl Game<'_> {
          horizon_client::spans::time("postprocess_chunks", || self.postprocess_chunks())?;
          if running {
              horizon_client::spans::time("tick_blocks", || self.tick_blocks())?;
@@ -1148,7 +1160,15 @@ index 5d11854..1a769ea 100644
          }
          if running {
              horizon_client::spans::time("tick_paintings", || self.tick_paintings());
-@@ -6853,11 +6891,20 @@ impl Game<'_> {
+@@ -6050,6 +6092,7 @@ impl Game<'_> {
+                 self.resolve_arrivals();
+             });
+         }
++        horizon_client::spans::time("tick_ships", || self.tick_ships(running));
+         horizon_client::spans::time("tick_lan", || self.tick_lan(false));
+         self.tick_friends();
+         horizon_client::spans::time("tick_hand", || self.tick_hand());
+@@ -6853,11 +6896,20 @@ impl Game<'_> {
              Screen::DialogWarning => self.draw_dialog_warning(&mut batch),
              Screen::CommandBlock => self.draw_command_block(&mut batch),
              Screen::Inventory => {
@@ -1172,7 +1192,7 @@ index 5d11854..1a769ea 100644
              }
              Screen::Chat => self.draw_chat_screen(&mut batch),
              Screen::Playing | Screen::Options | Screen::Win => {}
-@@ -7297,6 +7344,7 @@ impl Game<'_> {
+@@ -7297,6 +7349,7 @@ impl Game<'_> {
          self.last_inv_click = None;
      }
      pub(super) fn close_container(&mut self) {
@@ -1180,7 +1200,7 @@ index 5d11854..1a769ea 100644
          self.mod_browser_closed();
          self.reset_inventory_clicks();
          self.close_station();
-@@ -8035,6 +8083,10 @@ impl Game<'_> {
+@@ -8035,6 +8088,10 @@ impl Game<'_> {
      fn inventory_press(&mut self, right: bool) {
          use horizon_client::container_screen::Target;
          use horizon_client::menu::Input;
@@ -1191,7 +1211,7 @@ index 5d11854..1a769ea 100644
          if self.mod_menu_press(u8::from(right)) {
              self.inv_clicks.skip_release();
              return;
-@@ -8431,7 +8483,11 @@ impl Game<'_> {
+@@ -8431,7 +8488,11 @@ impl Game<'_> {
          }
      }
      fn click_inventory(&mut self, right: bool) {
@@ -1204,7 +1224,7 @@ index 5d11854..1a769ea 100644
              return;
          }
          if self.recipe_book_click(right) {
-@@ -8838,6 +8894,7 @@ impl Game<'_> {
+@@ -8838,6 +8899,7 @@ impl Game<'_> {
              // Block entities outside the view frustum are skipped (with a
              // block of margin for models larger than their block).
              let view = self.view_frustum;
@@ -1212,7 +1232,7 @@ index 5d11854..1a769ea 100644
              // Beams and structure outlines reach far outside their block
              // (BlockEntityRenderer.shouldRenderOffScreen): never culled.
              let off_screen = |state: u32| {
-@@ -8850,18 +8907,18 @@ impl Game<'_> {
+@@ -8850,18 +8912,18 @@ impl Game<'_> {
                          | "minecraft:test_instance_block"
                  )
              };
@@ -1237,7 +1257,7 @@ index 5d11854..1a769ea 100644
              });
              if self.entity_culler.is_some() || self.pack_ids.is_some() {
                  for block in visible {
-@@ -8879,6 +8936,24 @@ impl Game<'_> {
+@@ -8879,6 +8941,24 @@ impl Game<'_> {
                      .block_entity_render()
                      .render(&scene, visible, &mut out);
              }
@@ -1262,23 +1282,25 @@ index 5d11854..1a769ea 100644
              self.mark_stage(out.len(), "DESTROY");
              for &(pos, stage) in &cracks {
                  if self.plot_level(pos).is_some() {
-@@ -9871,6 +9946,7 @@ impl Game<'_> {
+@@ -9871,6 +9951,8 @@ impl Game<'_> {
          self.selected = level.selected_slot.clamp(0, 8) as usize;
          self.streaming = streaming;
          self.world = world;
 +        self.reset_create_machines();
++        self.ships = Default::default();
          self.inventory = inventory;
          self.save = save;
          self.level = level;
-@@ -10012,6 +10088,7 @@ impl Game<'_> {
+@@ -10012,6 +10094,8 @@ impl Game<'_> {
          world.watched = std::mem::take(&mut self.world.watched);
          self.streaming = streaming;
          self.world = world;
 +        self.reset_create_machines();
++        self.ships = Default::default();
          self.save = save;
          self.dim = target;
          self.level.dimension = target.id().to_owned();
-@@ -10258,6 +10335,9 @@ impl Game<'_> {
+@@ -10258,6 +10342,9 @@ impl Game<'_> {
      /// Let go of every entity of the level (saved first): the next world
      /// opened must not inherit them, nor save them as its own.
      fn clear_entities(&mut self) {
@@ -1288,7 +1310,7 @@ index 5d11854..1a769ea 100644
          self.mobs.clear();
          self.dropped.clear();
          self.orbs.clear();
-@@ -12003,6 +12083,9 @@ impl Game<'_> {
+@@ -12003,6 +12090,9 @@ impl Game<'_> {
      fn creative_origin(batch: &HudBatch) -> (f32, f32) {
          batch.centered_origin(Creative::WIDTH, Creative::HEIGHT)
      }
@@ -1298,7 +1320,7 @@ index 5d11854..1a769ea 100644
      /// A creative tab's title: `itemGroup.*`, else the export's English title.
      fn creative_tab_title(&self, tab: &horizon_client::creative::Tab) -> String {
          horizon_client::creative::item_group_key(&tab.id)
-@@ -12054,8 +12137,15 @@ impl Game<'_> {
+@@ -12054,8 +12144,15 @@ impl Game<'_> {
          let (ox, oy) = Self::creative_origin(batch);
          let selected = self.creative_screen.selected;
          // Only what is drawn of the tabs: their stacks stay where they are.
@@ -1316,7 +1338,7 @@ index 5d11854..1a769ea 100644
          let tab_sprite = |t: &horizon_client::creative::Tab, on: bool| {
              format!(
                  "gui/sprites/container/creative_inventory/tab_{}_{}_{}",
-@@ -12073,8 +12163,8 @@ impl Game<'_> {
+@@ -12073,8 +12170,8 @@ impl Game<'_> {
              rgba(16, 16, 16, 160),
          );
          // Unselected tabs behind the panel, then the panel, then the selected tab.
@@ -1327,7 +1349,7 @@ index 5d11854..1a769ea 100644
                  let (tx, ty) = Creative::tab_position(t);
                  batch.sprite(&self.gui.atlas, &tab_sprite(t, false), ox + tx, oy + ty);
                  let mouse = (self.cursor.0 - ox, self.cursor.1 - oy);
-@@ -12099,7 +12189,7 @@ impl Game<'_> {
+@@ -12099,7 +12196,7 @@ impl Game<'_> {
          }
          let (tx, ty) = Creative::tab_position(tab);
          batch.sprite(&self.gui.atlas, &tab_sprite(tab, true), ox + tx, oy + ty);
@@ -1336,7 +1358,7 @@ index 5d11854..1a769ea 100644
              let (tx, ty) = Creative::tab_position(t);
              let stack = ItemStack {
                  item: Arc::from(t.icon.as_str()),
-@@ -12117,6 +12207,14 @@ impl Game<'_> {
+@@ -12117,6 +12214,14 @@ impl Game<'_> {
          let atlas = &self.gui.atlas;
          if !tab.inventory {
              let title = self.creative_tab_title(tab);
@@ -1351,7 +1373,7 @@ index 5d11854..1a769ea 100644
              batch.text(
                  atlas,
                  &title,
-@@ -12126,6 +12224,22 @@ impl Game<'_> {
+@@ -12126,6 +12231,22 @@ impl Game<'_> {
                  false,
              );
          }
@@ -1374,7 +1396,7 @@ index 5d11854..1a769ea 100644
          if tab.search {
              // CreativeModeInventoryScreen: an unbordered EditBox of 50 at (82, 6).
              let search = &mut self.creative_screen.search;
-@@ -12219,7 +12333,7 @@ impl Game<'_> {
+@@ -12219,7 +12340,7 @@ impl Game<'_> {
                  oy + Creative::SCROLL_Y + self.creative_screen.scroller_offset(),
              );
          }
@@ -1383,7 +1405,7 @@ index 5d11854..1a769ea 100644
              let (tx, ty) = Creative::tab_position(t);
              if self.cursor.0 >= ox + tx
                  && self.cursor.0 < ox + tx + 26.0
-@@ -12273,6 +12387,9 @@ impl Game<'_> {
+@@ -12273,6 +12394,9 @@ impl Game<'_> {
              && cursor.1 < oy + y + 16.0
      }
      fn click_creative(&mut self, right: bool) {
@@ -1393,7 +1415,7 @@ index 5d11854..1a769ea 100644
          let Some(size) = self
              .renderer
              .as_ref()
-@@ -12283,16 +12400,29 @@ impl Game<'_> {
+@@ -12283,16 +12407,29 @@ impl Game<'_> {
          let batch = HudBatch::new(size);
          let (ox, oy) = Self::creative_origin(&batch);
          let (cx, cy) = self.cursor;
@@ -1433,7 +1455,7 @@ index 5d11854..1a769ea 100644
          }
          if self.creative_inventory_open() {
              if Self::creative_trash_hovered(&batch, self.cursor) {
-@@ -13198,6 +13328,16 @@ impl Game<'_> {
+@@ -13198,6 +13335,16 @@ impl Game<'_> {
      }
      /// A key press while a world is open (keyboard or control socket).
      fn key_pressed(&mut self, key: KeyCode) -> Result<()> {
@@ -1450,7 +1472,7 @@ index 5d11854..1a769ea 100644
          if self.mod_menu_key(key) {
              return Ok(());
          }
-@@ -13966,6 +14106,7 @@ impl ApplicationHandler for Game<'_> {
+@@ -13966,6 +14113,7 @@ impl ApplicationHandler for Game<'_> {
                          }) * wheel_sensitivity
                      };
                      let d = scaled(raw_y) as f32;
@@ -1458,7 +1480,7 @@ index 5d11854..1a769ea 100644
                      if self.dialog_open() {
                          self.dialog_scroll(d);
                      } else if self.code_of_conduct.is_some() {
-@@ -14349,6 +14490,13 @@ impl ApplicationHandler for Game<'_> {
+@@ -14349,6 +14497,13 @@ impl ApplicationHandler for Game<'_> {
                  WindowEvent::KeyboardInput { event, .. } if self.book.is_some() => {
                      self.book_key(&event)
                  }
@@ -1472,16 +1494,17 @@ index 5d11854..1a769ea 100644
                  WindowEvent::KeyboardInput { event, .. }
                      if self.screen == Screen::Creative
                          && self.creative_screen.tab().search
-@@ -15082,6 +15230,8 @@ impl<'a> Game<'a> {
+@@ -15082,6 +15237,9 @@ impl<'a> Game<'a> {
              spawn_wait: Vec::new(),
              mobs: Vec::new(),
              creatures: Default::default(),
 +            create_machines: Default::default(),
 +            create_presses: Default::default(),
++            ships: Default::default(),
              sculk: Default::default(),
              raiding: Default::default(),
              attack_ticks: 100,
-@@ -15243,6 +15393,7 @@ impl<'a> Game<'a> {
+@@ -15243,6 +15401,7 @@ impl<'a> Game<'a> {
              mods: Default::default(),
              recipe_tables: Default::default(),
              panel: Default::default(),
@@ -1489,7 +1512,7 @@ index 5d11854..1a769ea 100644
              native_shaders: Default::default(),
              sky_darken_memo: Default::default(),
              persist: Default::default(),
-@@ -16137,8 +16288,34 @@ fn load_world_rest(
+@@ -16137,8 +16296,34 @@ fn load_world_rest(
          horizon_client::mobs::gecko::load(root);
          horizon_client::mobs::modded::load();
          horizon_client::player_anim::load(root);
@@ -1526,7 +1549,7 @@ index 5d11854..1a769ea 100644
              .into_iter()
              .map(|(k, v)| (k, Arc::new(v)))
              .collect()
-@@ -16150,6 +16327,8 @@ fn load_world_rest(
+@@ -16150,6 +16335,8 @@ fn load_world_rest(
          transformers,
          providers,
          block_entity_render,
@@ -1709,10 +1732,20 @@ index 9479624..b5f8d45 100644
          types.sort();
          reg.entity_types = types;
 diff --git a/crates/horizon-client/src/game/commands.rs b/crates/horizon-client/src/game/commands.rs
-index 93815ed..981ad3a 100644
+index 93815ed..c653775 100644
 --- a/crates/horizon-client/src/game/commands.rs
 +++ b/crates/horizon-client/src/game/commands.rs
-@@ -1812,13 +1812,13 @@ impl Game<'_> {
+@@ -94,6 +94,9 @@ impl Game<'_> {
+         if self.client_mod_command(command) {
+             return true;
+         }
++        if let Some(ok) = self.ship_command(command) {
++            return ok;
++        }
+         let d = vanilla::game_dispatcher();
+         let parse = d.parse(command, &self.ui.registries);
+         let result = match parse.executable() {
+@@ -1812,13 +1815,13 @@ impl Game<'_> {
                  && self
                      .res
                      .mob_types()
@@ -1728,7 +1761,7 @@ index 93815ed..981ad3a 100644
                  Some(target) => self.target_name(target),
                  // Spawned as a kind no command target stands for (primed
                  // TNT, falling blocks, projectiles): its type's name.
-@@ -1831,17 +1831,12 @@ impl Game<'_> {
+@@ -1831,17 +1834,12 @@ impl Game<'_> {
              return Ok(1);
          }
          let name;
@@ -1749,6 +1782,16 @@ index 93815ed..981ad3a 100644
          } else {
              match short.as_str() {
                  "item" => {
+@@ -2027,7 +2025,8 @@ impl Game<'_> {
+             Some(nbt) => self.load_block_entity_nbt(pos, nbt),
+             None => false,
+         };
+-        if !placed && !loaded {
++        let scrolled = self.note_motor_scroll(pos, b.nbt.as_deref());
++        if !placed && !loaded && !scrolled {
+             return Err(err("commands.setblock.failed", &[]));
+         }
+         self.feedback(Text::tr(
 diff --git a/crates/horizon-client/src/game/control.rs b/crates/horizon-client/src/game/control.rs
 index 8e7774b..cf63c4e 100644
 --- a/crates/horizon-client/src/game/control.rs
@@ -2388,7 +2431,7 @@ index 0000000..48d4f25
 +}
 diff --git a/crates/horizon-client/src/game/create_machines.rs b/crates/horizon-client/src/game/create_machines.rs
 new file mode 100644
-index 0000000..97dd8d0
+index 0000000..10a1fda
 --- /dev/null
 +++ b/crates/horizon-client/src/game/create_machines.rs
 @@ -0,0 +1,375 @@
@@ -2453,7 +2496,7 @@ index 0000000..97dd8d0
 +        .find(|&direction| direction_name(direction) == value.as_str())
 +}
 +
-+fn drive_node(registry: &BlockRegistry, id: u32) -> Option<DriveNode> {
++pub(super) fn drive_node(registry: &BlockRegistry, id: u32) -> Option<DriveNode> {
 +    let state = registry.state(BlockStateId(id))?;
 +    let axis = || {
 +        match state.properties.get("axis").map(String::as_str) {
@@ -6689,33 +6732,36 @@ index 36bdb13..435910e 100644
      if let Some(index) = baby_index(kind) {
          if m.is_baby() {
 diff --git a/crates/horizon-client/src/game/levels.rs b/crates/horizon-client/src/game/levels.rs
-index 6a7b88e..c57d262 100644
+index 6a7b88e..47df828 100644
 --- a/crates/horizon-client/src/game/levels.rs
 +++ b/crates/horizon-client/src/game/levels.rs
-@@ -80,6 +80,8 @@ pub(super) struct Parked {
+@@ -80,6 +80,9 @@ pub(super) struct Parked {
      lan_critical_hits: Vec<(Option<u32>, i32, bool)>,
      /// Only the per-level parts of these are used (`swap_level`).
      anims: BlockEntityAnims,
 +    create_machines: super::create_machines::CreateMachines,
 +    create_presses: super::create_press::CreatePresses,
++    ships: super::ships::Ships,
      raiding: Raiding,
      sculk: SculkState,
      creaking: CreakingState,
-@@ -179,6 +181,8 @@ impl Game<'_> {
+@@ -179,6 +182,9 @@ impl Game<'_> {
              lan_entity_events: Vec::new(),
              lan_critical_hits: Vec::new(),
              anims: Default::default(),
 +            create_machines: Default::default(),
 +            create_presses: Default::default(),
++            ships: Default::default(),
              raiding: Default::default(),
              sculk: Default::default(),
              creaking: Default::default(),
-@@ -190,6 +194,8 @@ impl Game<'_> {
+@@ -190,6 +196,9 @@ impl Game<'_> {
      fn swap_level(&mut self, p: &mut Parked) {
          use std::mem::swap;
          swap(&mut self.world, &mut p.world);
 +        swap(&mut self.create_machines, &mut p.create_machines);
 +        swap(&mut self.create_presses, &mut p.create_presses);
++        swap(&mut self.ships, &mut p.ships);
          swap(&mut self.streaming, &mut p.streaming);
          let mut locator = self.end.locator();
          swap(&mut locator, &mut p.locator);
@@ -7741,6 +7787,1173 @@ index cf41479..4281f31 100644
          self.fog.tick_flicker();
          let eye = self.eye_position();
          if let Some(e) = eye {
+diff --git a/crates/horizon-client/src/game/ship.rs b/crates/horizon-client/src/game/ship.rs
+new file mode 100644
+index 0000000..ea86267
+--- /dev/null
++++ b/crates/horizon-client/src/game/ship.rs
+@@ -0,0 +1,542 @@
++//! Native sub-level flight: the rigid-body step a server-side ship takes each tick and the
++//! sub-level packets that show it. Pure: no game state, so the tests drive it directly.
++use super::create_drive;
++use glam::{DQuat, DVec3};
++use horizon_client::{
++    sable::{
++        Bounds, Packet, Plot, SableSnapshot, SableSnapshotEntry, SnapshotInfo, StartTracking,
++        plot_coord_long,
++    },
++    sublevel::SubLevelPose,
++};
++use horizon_core::geometry::{Aabb, Direction, Vec3};
++use horizon_world::nbt::{Tag, parse_snbt};
++
++pub(super) const TICKS_PER_SECOND: f64 = 20.0;
++/// Sable's stock overworld gravity, 11 blocks/s², per tick squared.
++pub(super) const GRAVITY: f64 = 11.0 / (TICKS_PER_SECOND * TICKS_PER_SECOND);
++/// Velocity a ship keeps from one tick to the next in air.
++pub(super) const LINEAR_DRAG: f64 = 0.98;
++/// Yaw rate a ship keeps from one tick to the next.
++pub(super) const ANGULAR_DRAG: f64 = 0.9;
++/// Thrust of one propeller in mass·blocks/tick² per RPM.
++pub(super) const THRUST_PER_RPM: f64 = 1.0e-3;
++/// A creative motor's `ScrollValue` range.
++const MAX_SCROLL: f32 = 256.0;
++const MIN_MASS: f64 = 0.1;
++const BLOCKED: f64 = 1.0e-7;
++
++/// What a ship's blocks weigh and where its hull reaches.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub(super) struct ShipBody {
++    pub(super) mass: f64,
++    /// Moment of inertia about the vertical axis through the pivot.
++    pub(super) yaw_inertia: f64,
++    /// The hull box relative to the pivot, in the ship's own frame.
++    pub(super) local_min: DVec3,
++    pub(super) local_max: DVec3,
++}
++
++#[derive(Clone, Copy, Debug, Default, PartialEq)]
++pub(super) struct ShipState {
++    /// The pivot (centre of mass) in the world.
++    pub(super) position: DVec3,
++    /// Blocks per tick.
++    pub(super) velocity: DVec3,
++    /// Radians, clockwise seen from above like an entity's yaw.
++    pub(super) yaw: f64,
++    /// Radians per tick.
++    pub(super) yaw_rate: f64,
++}
++
++#[derive(Clone, Copy, Debug, Default, PartialEq)]
++pub(super) struct ShipInput {
++    /// World-space force in mass·blocks/tick².
++    pub(super) thrust: DVec3,
++    /// Radians per tick squared.
++    pub(super) yaw_accel: f64,
++}
++
++/// What one block weighs: light cloth and fittings, one unit for the rest.
++pub(super) fn block_mass(name: &str) -> f64 {
++    if name.ends_with("_wool") || name.ends_with("_carpet") {
++        0.25
++    } else if name.ends_with("lever") || name.ends_with("_button") || name.ends_with("torch") {
++        0.1
++    } else {
++        1.0
++    }
++}
++
++/// Mass and yaw inertia about `pivot` of blocks given by their min corner and mass.
++pub(super) fn mass_properties(blocks: &[(DVec3, f64)], pivot: DVec3) -> (f64, f64) {
++    blocks.iter().fold((0.0, 0.0), |(mass, inertia), &(corner, m)| {
++        let arm = corner + DVec3::splat(0.5) - pivot;
++        // A unit cube's own inertia about its vertical axis is m/6.
++        (mass + m, inertia + m * (arm.x * arm.x + arm.z * arm.z + 1.0 / 6.0))
++    })
++}
++
++/// The body of blocks given by their min corner and mass, and its centre of mass.
++pub(super) fn body_of(blocks: &[(DVec3, f64)]) -> Option<(ShipBody, DVec3)> {
++    let mass: f64 = blocks.iter().map(|&(_, m)| m).sum();
++    if blocks.is_empty() || mass <= 0.0 {
++        return None;
++    }
++    let centre = blocks
++        .iter()
++        .fold(DVec3::ZERO, |sum, &(corner, m)| sum + (corner + DVec3::splat(0.5)) * m)
++        / mass;
++    let low = blocks
++        .iter()
++        .fold(DVec3::splat(f64::INFINITY), |low, &(corner, _)| low.min(corner));
++    let high = blocks
++        .iter()
++        .fold(DVec3::splat(f64::NEG_INFINITY), |high, &(corner, _)| {
++            high.max(corner + DVec3::ONE)
++        });
++    let (_, yaw_inertia) = mass_properties(blocks, centre);
++    let body = ShipBody {
++        mass,
++        yaw_inertia,
++        local_min: low - centre,
++        local_max: high - centre,
++    };
++    Some((body, centre))
++}
++
++/// A creative motor's `ScrollValue` from its block entity SNBT.
++pub(super) fn scroll_value(nbt: &str) -> Option<f32> {
++    let (tag, _) = parse_snbt(nbt).ok()?;
++    let value = match tag.get("ScrollValue")? {
++        Tag::Byte(v) => f64::from(*v),
++        Tag::Short(v) => f64::from(*v),
++        Tag::Int(v) => f64::from(*v),
++        Tag::Long(v) => *v as f64,
++        Tag::Float(bits) => f64::from(f32::from_bits(*bits)),
++        Tag::Double(bits) => f64::from_bits(*bits),
++        _ => return None,
++    };
++    value
++        .is_finite()
++        .then(|| (value as f32).clamp(-MAX_SCROLL, MAX_SCROLL))
++}
++
++/// A creative motor's speed: its `ScrollValue`, signed along its output axis as Create does.
++pub(super) fn scrolled_rpm(facing: Direction, scroll: f32) -> f32 {
++    create_drive::motor_rpm(facing).signum() * scroll
++}
++
++/// The force a propeller spinning at `rpm` puts on the ship, in the ship's frame.
++/// `aeronautics:andesite_propeller[facing=up,reversed=true]` driven forward lifts.
++pub(super) fn propeller_force(facing: Direction, reversed: bool, rpm: f32) -> DVec3 {
++    let [x, y, z] = facing.normal().map(f64::from);
++    let spin = f64::from(scrolled_rpm(facing, rpm));
++    let push = if reversed { 1.0 } else { -1.0 };
++    DVec3::new(x, y, z) * (push * spin * THRUST_PER_RPM)
++}
++
++/// The world rotation of a ship turned `yaw` radians clockwise from above.
++pub(super) fn orientation(yaw: f64) -> DQuat {
++    DQuat::from_rotation_y(-yaw)
++}
++
++/// Thrust and yaw acceleration from propellers given as (offset from the pivot, force), both
++/// in the ship's frame.
++pub(super) fn ship_input(propellers: &[(DVec3, DVec3)], body: &ShipBody, yaw: f64) -> ShipInput {
++    let (force, torque) = propellers
++        .iter()
++        .fold((DVec3::ZERO, 0.0), |(force, torque), &(arm, push)| {
++            (force + push, torque + arm.z * push.x - arm.x * push.z)
++        });
++    // A torque about +Y turns the ship counter-clockwise: its yaw goes down.
++    ShipInput {
++        thrust: orientation(yaw) * force,
++        yaw_accel: -torque / body.yaw_inertia.max(MIN_MASS),
++    }
++}
++
++/// The world box around a ship's hull at a pose.
++pub(super) fn world_bounds(body: &ShipBody, position: DVec3, yaw: f64) -> Aabb {
++    let rotation = orientation(yaw);
++    let (low, high) = (body.local_min, body.local_max);
++    let mut min = DVec3::splat(f64::INFINITY);
++    let mut max = DVec3::splat(f64::NEG_INFINITY);
++    for corner in 0..8 {
++        let local = DVec3::new(
++            if corner & 1 == 0 { low.x } else { high.x },
++            if corner & 2 == 0 { low.y } else { high.y },
++            if corner & 4 == 0 { low.z } else { high.z },
++        );
++        let world = position + rotation * local;
++        min = min.min(world);
++        max = max.max(world);
++    }
++    Aabb::new(Vec3::new(min.x, min.y, min.z), Vec3::new(max.x, max.y, max.z))
++}
++
++/// One tick of flight: forces, drag, then the move `clip` allows (it returns how far the box
++/// may move, as `Entity.collide` does). A blocked component stops.
++pub(super) fn ship_step(
++    state: ShipState,
++    body: &ShipBody,
++    input: ShipInput,
++    mut clip: impl FnMut(Aabb, Vec3) -> Vec3,
++) -> ShipState {
++    let accel = input.thrust / body.mass.max(MIN_MASS) - DVec3::Y * GRAVITY;
++    let mut velocity = (state.velocity + accel) * LINEAR_DRAG;
++    let yaw_rate = (state.yaw_rate + input.yaw_accel) * ANGULAR_DRAG;
++    let yaw = state.yaw + yaw_rate;
++    let wanted = Vec3::new(velocity.x, velocity.y, velocity.z);
++    let moved = clip(world_bounds(body, state.position, yaw), wanted);
++    let moved = DVec3::new(moved.x, moved.y, moved.z);
++    for axis in 0..3 {
++        if (moved[axis] - velocity[axis]).abs() > BLOCKED {
++            velocity[axis] = 0.0;
++        }
++    }
++    ShipState {
++        position: state.position + moved,
++        velocity,
++        yaw,
++        yaw_rate,
++    }
++}
++
++pub(super) fn pose(state: &ShipState, rotation_point: DVec3) -> SubLevelPose {
++    SubLevelPose {
++        position: state.position.to_array(),
++        rotation: orientation(state.yaw).to_array().map(|v| v as f32),
++        rotation_point: rotation_point.to_array(),
++    }
++}
++
++/// Linear velocity in blocks/s and angular velocity in rad/s, as snapshots and `sable info`
++/// carry them.
++pub(super) fn velocities(state: &ShipState) -> (DVec3, DVec3) {
++    (
++        state.velocity * TICKS_PER_SECOND,
++        DVec3::new(0.0, -state.yaw_rate * TICKS_PER_SECOND, 0.0),
++    )
++}
++
++pub(super) fn snapshot_entry(
++    plot: Plot,
++    state: &ShipState,
++    rotation_point: DVec3,
++) -> SableSnapshotEntry {
++    let pose = pose(state, rotation_point);
++    let (linear, angular) = velocities(state);
++    SableSnapshotEntry {
++        plot_coordinate: plot_coord_long(plot.0, plot.1),
++        position: pose.position,
++        rotation: pose.rotation,
++        rotation_point: pose.rotation_point,
++        linear_velocity: linear.as_vec3().to_array(),
++        angular_velocity: angular.as_vec3().to_array(),
++    }
++}
++
++/// The first packet a viewer gets for a ship; its plot columns and `Finalize` follow.
++pub(super) fn start_packet(
++    id: u128,
++    plot: Plot,
++    bounds: Bounds,
++    pose: SubLevelPose,
++    tick: i32,
++) -> Packet {
++    Packet::Start(StartTracking {
++        plot,
++        id,
++        last_pose: pose,
++        pose,
++        bounds,
++        name: None,
++        tick,
++    })
++}
++
++/// What every viewer gets each server tick: the clock, then every ship's pose.
++pub(super) fn tick_packets(tick: i32, entries: Vec<SableSnapshotEntry>) -> [Packet; 2] {
++    [
++        Packet::SnapshotInfo(SnapshotInfo {
++            elapsed_ms: (1000.0 / TICKS_PER_SECOND) as i32,
++            tick,
++            stopped: false,
++        }),
++        Packet::Snapshot(SableSnapshot {
++            interpolation_tick: tick,
++            entries,
++        }),
++    ]
++}
++
++#[cfg(test)]
++mod aero_flight_tests {
++    use super::super::create_drive::{DriveNode, solve};
++    use super::*;
++    use horizon_client::{
++        sable::{self, plot_chunk_origin},
++        sublevel::{SubLevelManager, encode::encode},
++    };
++    use horizon_core::geometry::{Axis, VoxelShape};
++    use std::collections::BTreeMap;
++
++    // tools/horizon-aero-fixture/horizon_aeronautics_flight.py
++    const START: DVec3 = DVec3::new(83.5, 191.0, 83.5); // line 16
++    const MOTOR_RPM: f32 = 256.0; // line 19
++    const TRIAL_TICKS: usize = 12; // line 20
++    const MIN_CLIMB: f64 = 1.0; // line 21
++    const MOUNTS: [(i32, i32); 4] = [(81, 81), (85, 81), (81, 85), (85, 85)]; // line 23
++
++    fn corner(x: i32, y: i32, z: i32) -> DVec3 {
++        DVec3::new(f64::from(x), f64::from(y), f64::from(z))
++    }
++
++    /// The aircraft the fixture builds and assembles (lines 108-123).
++    fn fixture_blocks() -> Vec<(DVec3, f64)> {
++        let mut blocks = Vec::new();
++        for x in 81..=85 {
++            for z in 81..=85 {
++                let name = if MOUNTS.contains(&(x, z)) {
++                    "create:creative_motor"
++                } else if x == 83 || z == 83 {
++                    "minecraft:cyan_wool"
++                } else {
++                    "minecraft:white_wool"
++                };
++                blocks.push((corner(x, 187, z), block_mass(name)));
++            }
++        }
++        blocks.push((corner(83, 188, 83), block_mass("minecraft:ochre_froglight")));
++        for (x, z) in MOUNTS {
++            blocks.push((corner(x, 188, z), block_mass("create:clutch")));
++            blocks.push((corner(x, 189, z), block_mass("aeronautics:andesite_propeller")));
++        }
++        for (x, z) in [(82, 81), (84, 81), (82, 85), (84, 85)] {
++            blocks.push((corner(x, 188, z), block_mass("minecraft:lever")));
++        }
++        blocks
++    }
++
++    fn fixture_body() -> (ShipBody, DVec3) {
++        body_of(&fixture_blocks()).expect("the fixture ship has blocks")
++    }
++
++    /// The fixture's four `facing=up,reversed=true` propellers (line 24) at `rpm`.
++    fn fixture_propellers(centre: DVec3, rpm: f32) -> Vec<(DVec3, DVec3)> {
++        MOUNTS
++            .iter()
++            .map(|&(x, z)| {
++                let arm = corner(x, 189, z) + DVec3::splat(0.5) - centre;
++                (arm, propeller_force(Direction::Up, true, rpm))
++            })
++            .collect()
++    }
++
++    fn free_air(_: Aabb, motion: Vec3) -> Vec3 {
++        motion
++    }
++
++    fn fly(body: &ShipBody, input: ShipInput, ticks: usize) -> Vec<ShipState> {
++        let mut state = ShipState {
++            position: START,
++            ..ShipState::default()
++        };
++        (0..ticks)
++            .map(|_| {
++                state = ship_step(state, body, input, free_air);
++                state
++            })
++            .collect()
++    }
++
++    /// `Entity.collide` against one shape: Y first, then the larger horizontal axis.
++    fn against(shape: &VoxelShape) -> impl FnMut(Aabb, Vec3) -> Vec3 + '_ {
++        move |bounds, motion| {
++            let mut moved = [0.0; 3];
++            let mut bounds = bounds;
++            for axis in Axis::step_order(motion) {
++                let amount = shape.collide(axis, bounds, motion.component(axis));
++                moved[axis as usize] = amount;
++                let mut offset = [0.0; 3];
++                offset[axis as usize] = amount;
++                bounds = bounds.move_by(Vec3::new(offset[0], offset[1], offset[2]));
++            }
++            Vec3::new(moved[0], moved[1], moved[2])
++        }
++    }
++
++    #[test]
++    fn mass_comes_from_the_assembled_blocks() {
++        let (body, centre) = fixture_body();
++        // 21 wool at 0.25, 4 levers at 0.1, 13 other blocks at 1.
++        assert!((body.mass - 18.65).abs() < 1e-9, "{body:?}");
++        assert!((centre.x - 83.5).abs() < 1e-9 && (centre.z - 83.5).abs() < 1e-9);
++        assert!(centre.y > 187.0 && centre.y < 190.0);
++        assert!((body.local_min.x + 2.5).abs() < 1e-9 && (body.local_max.x - 2.5).abs() < 1e-9);
++        assert!((body.local_max.y - body.local_min.y - 3.0).abs() < 1e-9);
++        assert!(body.yaw_inertia > 0.0);
++    }
++
++    #[test]
++    fn unpowered_ship_falls_within_the_fixture_window() {
++        let (body, _) = fixture_body();
++        let path = fly(&body, ShipInput::default(), TRIAL_TICKS);
++        let end = path.last().unwrap();
++        let drop = START.y - end.position.y;
++        let (velocity, _) = velocities(end);
++        // Line 158: 0.5 <= drop <= 7.0 and a falling velocity below -0.2.
++        assert!((0.5..=7.0).contains(&drop), "drop {drop}");
++        assert!(velocity.y < -0.2, "velocity {velocity}");
++    }
++
++    #[test]
++    fn creative_motor_scroll_value_drives_the_propeller_through_the_clutch() {
++        // Line 111: `create:creative_motor[facing=up]{ScrollValue:256}`.
++        let scroll = scroll_value("{ScrollValue:256}").unwrap();
++        assert_eq!(scroll, MOTOR_RPM);
++        assert_eq!(scroll_value("{}"), None);
++        let mount = |powered| {
++            BTreeMap::from([
++                (
++                    (0, 0, 0),
++                    DriveNode::Motor {
++                        facing: Direction::Up,
++                        rpm: scrolled_rpm(Direction::Up, scroll),
++                    },
++                ),
++                ((0, 1, 0), DriveNode::Clutch { axis: Axis::Y, powered }),
++                ((0, 2, 0), DriveNode::Propeller(Direction::Up)),
++            ])
++        };
++        // Lines 60-67: a powered lever disengages the clutch.
++        assert_eq!(solve(&mount(false))[&(0, 2, 0)], MOTOR_RPM);
++        assert_eq!(solve(&mount(true))[&(0, 2, 0)], 0.0);
++    }
++
++    #[test]
++    fn fixture_propeller_lifts() {
++        // Line 24: `facing=up,reversed=true` driven by a motor facing up.
++        assert!(propeller_force(Direction::Up, true, MOTOR_RPM).y > 0.0);
++        assert!(propeller_force(Direction::Up, false, MOTOR_RPM).y < 0.0);
++        assert_eq!(propeller_force(Direction::Up, true, 0.0), DVec3::ZERO);
++    }
++
++    #[test]
++    fn powered_ship_climbs_at_the_fixture_rpm() {
++        let (body, centre) = fixture_body();
++        let input = ship_input(&fixture_propellers(centre, MOTOR_RPM), &body, 0.0);
++        assert_eq!(input.yaw_accel, 0.0);
++        let path = fly(&body, input, TRIAL_TICKS);
++        // Lines 183-198: sampled every 4 ticks; the last sample is above MIN_CLIMB, rising.
++        for sample in path.iter().skip(3).step_by(4) {
++            assert!(sample.position.y > START.y, "{sample:?}");
++        }
++        let end = path.last().unwrap();
++        let (velocity, _) = velocities(end);
++        assert!(end.position.y - START.y >= MIN_CLIMB, "climb {}", end.position.y - START.y);
++        assert!(velocity.y > 0.2, "velocity {velocity}");
++    }
++
++    #[test]
++    fn terrain_stops_a_falling_ship() {
++        let (body, _) = fixture_body();
++        let floor = VoxelShape::from_grid(
++            [vec![-64.0, 64.0], vec![-1.0, 0.0], vec![-64.0, 64.0]],
++            &[true],
++        )
++        .expect("floor shape");
++        let mut state = ShipState {
++            position: DVec3::new(0.0, 3.0, 0.0),
++            ..ShipState::default()
++        };
++        let mut clip = against(&floor);
++        for _ in 0..60 {
++            state = ship_step(state, &body, ShipInput::default(), &mut clip);
++        }
++        let bottom = state.position.y + body.local_min.y;
++        assert!(bottom.abs() < 1e-6, "bottom {bottom}");
++        assert_eq!(state.velocity.y, 0.0);
++    }
++
++    #[test]
++    fn teleport_yaw_ninety_is_the_fixture_quarter_turn() {
++        // Line 219: (0, -sqrt(0.5), 0, sqrt(0.5)).
++        let [x, y, z, w] = orientation(90f64.to_radians()).to_array();
++        let half = 0.5f64.sqrt();
++        assert!(x.abs() < 1e-9 && z.abs() < 1e-9, "{x} {z}");
++        assert!((y + half).abs() < 1e-9 && (w - half).abs() < 1e-9, "{y} {w}");
++        // Yaw 90 faces west, as an entity's does.
++        let ahead = orientation(90f64.to_radians()) * DVec3::Z;
++        assert!((ahead - DVec3::NEG_X).length() < 1e-9, "{ahead}");
++    }
++
++    #[test]
++    fn off_centre_thrust_yaws_the_ship() {
++        let (body, _) = fixture_body();
++        // One propeller pushing south at the east side of the hull.
++        let input = ship_input(&[(DVec3::X * 2.0, DVec3::Z * 0.05)], &body, 0.0);
++        assert!(input.yaw_accel > 0.0, "{input:?}");
++        let mut state = ShipState::default();
++        for _ in 0..10 {
++            state = ship_step(state, &body, input, free_air);
++        }
++        assert!(state.yaw > 0.0 && state.yaw_rate > 0.0, "{state:?}");
++        let turned = world_bounds(&body, DVec3::ZERO, std::f64::consts::FRAC_PI_4);
++        let square = world_bounds(&body, DVec3::ZERO, 0.0);
++        assert!(turned.max(Axis::X) > square.max(Axis::X));
++    }
++
++    #[test]
++    fn hook_packets_move_the_client_sub_level() {
++        let (body, centre) = fixture_body();
++        let plot = (0, 0);
++        let (origin_x, origin_z) = plot_chunk_origin(plot.0, plot.1).unwrap();
++        let rotation_point = DVec3::new(
++            f64::from(origin_x * 16 + 1024) + centre.x - 81.0,
++            centre.y,
++            f64::from(origin_z * 16 + 1024) + centre.z - 81.0,
++        );
++        let bounds = Bounds {
++            min: [origin_x * 16 + 1024, 187, origin_z * 16 + 1024],
++            max: [origin_x * 16 + 1028, 189, origin_z * 16 + 1028],
++        };
++        let mut client = SubLevelManager::default();
++        let deliver = |client: &mut SubLevelManager, packet: &Packet| {
++            let (channel, data) = encode(packet);
++            let decoded = sable::decode(channel, &data).unwrap().expect("a sub-level packet");
++            client.handle(decoded);
++        };
++        let id = 0x1234_5678_9abc_def0_1234_5678_9abc_def0;
++        let mut state = ShipState {
++            position: START,
++            ..ShipState::default()
++        };
++        let mut tick = 100;
++        deliver(&mut client, &start_packet(id, plot, bounds, pose(&state, rotation_point), tick));
++        deliver(&mut client, &Packet::Finalize(plot));
++        let send_tick = |client: &mut SubLevelManager, tick: i32, state: &ShipState| {
++            for packet in tick_packets(tick, vec![snapshot_entry(plot, state, rotation_point)]) {
++                deliver(client, &packet);
++            }
++            client.tick(TICKS_PER_SECOND as f32);
++        };
++        for _ in 0..TRIAL_TICKS {
++            state = ship_step(state, &body, ShipInput::default(), free_air);
++            tick += 1;
++            send_tick(&mut client, tick, &state);
++        }
++        let falling = client.get(id).expect("tracked").logical_pose();
++        assert!(falling.position[1] < START.y - 0.5, "{falling:?}");
++        assert_eq!(client.get(id).unwrap().bounds(), bounds);
++        // Paused: the same pose each tick, and the client settles on it.
++        for _ in 0..4 {
++            tick += 1;
++            send_tick(&mut client, tick, &state);
++        }
++        let settled = client.get(id).unwrap().logical_pose();
++        assert!((DVec3::from(settled.position) - state.position).length() < 1e-9);
++        assert_eq!(settled.rotation_point, rotation_point.to_array());
++    }
++}
+diff --git a/crates/horizon-client/src/game/ships.rs b/crates/horizon-client/src/game/ships.rs
+new file mode 100644
+index 0000000..cdb521c
+--- /dev/null
++++ b/crates/horizon-client/src/game/ships.rs
+@@ -0,0 +1,613 @@
++//! Native server-side ships, only with `HORIZON_NATIVE_FLIGHT=1` in the server's environment:
++//! `sable assemble` moves blocks into a ship whose blocks live in a sub-level plot, and every
++//! server tick flies the ships and shows them to the players in the level as sub-level packets.
++use super::{
++    Game,
++    create_drive::{self, DriveNode},
++    create_machines, render_control,
++    ship::{self, ShipBody, ShipState},
++};
++use glam::DVec3;
++use horizon_client::{
++    chunk::Chunk,
++    collisions::SceneCollisions,
++    lan::chunks::ChunkEncoder,
++    sable::{Bounds, LOG_PLOT_SIZE, Packet, Plot, plot_chunk_origin, plot_from_chunk},
++    sublevel::{SubLevelPose, encode::encode},
++    text::Text,
++};
++use horizon_core::geometry::{Direction, Vec3};
++use horizon_protocol::{
++    crypto::uuid_string,
++    packets::{configuration::CustomPayload, play::Clientbound as C},
++};
++use horizon_world::registry::{BlockRegistry, BlockStateId};
++use std::{
++    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
++    sync::OnceLock,
++    time::{SystemTime, UNIX_EPOCH},
++};
++
++const ENV: &str = "HORIZON_NATIVE_FLIGHT";
++const CREATIVE_MOTOR: &str = "create:creative_motor";
++/// Blocks from a plot's corner to a ship's min corner.
++const PLOT_MARGIN: i32 = 1024;
++/// The longest side `sable assemble area` takes.
++const MAX_SPAN: i32 = 64;
++const USAGE: &str = "Native flight supports: sable assemble area x1 y1 z1 x2 y2 z2, \
++                     sable info @l, sable teleport @l x y z [yaw [pitch]], \
++                     sable paused [true|false], sable forceload add @l";
++
++/// Whether this server process flies ships (`HORIZON_NATIVE_FLIGHT=1`).
++pub(super) fn native_flight() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var(ENV).is_ok_and(|value| value == "1"))
++}
++
++/// The level's ships.
++#[derive(Default)]
++pub(super) struct Ships {
++    list: Vec<Ship>,
++    /// `sable paused`: ships keep their velocity but do not move.
++    paused: bool,
++    /// The snapshot clock the viewers interpolate on; it runs while the level is frozen too.
++    tick: i32,
++    plots_used: i32,
++    /// `ScrollValue` of the creative motors `setblock` placed in the world, by position.
++    motor_scroll: HashMap<[i32; 3], f32>,
++}
++
++impl Ships {
++    /// `@l` (the latest ship) or a ship's UUID.
++    fn find(&self, target: &str) -> Result<usize, Text> {
++        let found = if target == "@l" {
++            self.list.len().checked_sub(1)
++        } else {
++            self.list
++                .iter()
++                .position(|s| uuid_string(s.id).eq_ignore_ascii_case(target))
++        };
++        found.ok_or_else(|| Text::literal(format!("No sub-level matches {target}")))
++    }
++}
++
++struct Ship {
++    id: u128,
++    plot: Plot,
++    /// The blocks' box in plot coordinates, inclusive.
++    bounds: Bounds,
++    /// The pivot in plot coordinates.
++    rotation_point: DVec3,
++    /// By plot position.
++    blocks: BTreeMap<[i32; 3], BlockStateId>,
++    motor_scroll: HashMap<[i32; 3], f32>,
++    /// Every plot column that has held a block.
++    columns: BTreeSet<(i32, i32)>,
++    /// Columns edited since the viewers last got them.
++    changed: BTreeSet<(i32, i32)>,
++    /// The connections that have the ship.
++    viewers: HashSet<u32>,
++    body: ShipBody,
++    state: ShipState,
++    /// Kinetic speeds by plot position.
++    speeds: BTreeMap<(i32, i32, i32), f32>,
++    /// (offset from the pivot, force), in the ship's frame.
++    propellers: Vec<(DVec3, DVec3)>,
++    /// The fastest propeller's speed.
++    rpm: f32,
++}
++
++fn corner([x, y, z]: [i32; 3]) -> DVec3 {
++    DVec3::new(f64::from(x), f64::from(y), f64::from(z))
++}
++
++fn block_name(registry: &BlockRegistry, id: BlockStateId) -> &str {
++    registry.state(id).map_or("", |state| state.name.as_str())
++}
++
++fn is_air(name: &str) -> bool {
++    matches!(name, "" | "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air")
++}
++
++fn has_property(registry: &BlockRegistry, id: BlockStateId, key: &str) -> bool {
++    registry
++        .state(id)
++        .is_some_and(|state| state.properties.get(key).is_some_and(|v| v.as_str() == "true"))
++}
++
++fn block_pos(words: [&str; 3]) -> Option<[i32; 3]> {
++    let [x, y, z] = words.map(|word| word.parse::<i32>().ok());
++    Some([x?, y?, z?])
++}
++
++/// The clientbound custom payload carrying a sub-level packet.
++fn payload(packet: &Packet) -> Vec<u8> {
++    let (channel, data) = encode(packet);
++    C::CustomPayload(CustomPayload {
++        channel: channel.to_owned(),
++        data,
++    })
++    .encode()
++}
++
++fn splitmix(seed: u64) -> u64 {
++    let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
++    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
++    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
++    z ^ (z >> 31)
++}
++
++/// A random (version 4) UUID that leaves the level's random sequence alone.
++fn new_ship_id(salt: i32) -> u128 {
++    let now = SystemTime::now()
++        .duration_since(UNIX_EPOCH)
++        .map_or(0, |elapsed| elapsed.as_nanos() as u64);
++    let high = splitmix(now ^ u64::from(salt as u32));
++    let low = splitmix(high);
++    let high = (high & !0xF000) | 0x4000;
++    let low = (low & !(0b11 << 62)) | (0b10 << 62);
++    (u128::from(high) << 64) | u128::from(low)
++}
++
++impl Ship {
++    fn pose(&self) -> SubLevelPose {
++        ship::pose(&self.state, self.rotation_point)
++    }
++
++    fn in_plot(&self, pos: [i32; 3]) -> bool {
++        plot_from_chunk(pos[0] >> 4, pos[2] >> 4) == Some(self.plot)
++    }
++
++    fn contains(&self, pos: [i32; 3]) -> bool {
++        (0..3).all(|i| (self.bounds.min[i]..=self.bounds.max[i]).contains(&pos[i]))
++    }
++
++    /// A clutch is disengaged by a powered lever (or other powered block) beside it.
++    fn signal_at(&self, [x, y, z]: [i32; 3], registry: &BlockRegistry) -> bool {
++        Direction::ALL.into_iter().any(|face| {
++            let [dx, dy, dz] = face.normal();
++            self.blocks
++                .get(&[x + dx, y + dy, z + dz])
++                .is_some_and(|&id| {
++                    create_machines::drive_node(registry, id.0).is_none()
++                        && has_property(registry, id, "powered")
++                })
++        })
++    }
++
++    /// Mass, kinetic speeds and propeller forces after the blocks changed. The pivot and the
++    /// hull box stay, so the pose does not jump.
++    fn refresh(&mut self, registry: &BlockRegistry) {
++        let blocks: Vec<(DVec3, f64)> = self
++            .blocks
++            .iter()
++            .map(|(&pos, &id)| (corner(pos), ship::block_mass(block_name(registry, id))))
++            .collect();
++        let (mass, yaw_inertia) = ship::mass_properties(&blocks, self.rotation_point);
++        self.body = ShipBody {
++            mass,
++            yaw_inertia,
++            ..self.body
++        };
++        let mut nodes = BTreeMap::new();
++        for (&pos, &id) in &self.blocks {
++            let node = match create_machines::drive_node(registry, id.0) {
++                Some(DriveNode::Motor { facing, rpm }) => DriveNode::Motor {
++                    facing,
++                    rpm: self
++                        .motor_scroll
++                        .get(&pos)
++                        .map_or(rpm, |&scroll| ship::scrolled_rpm(facing, scroll)),
++                },
++                Some(DriveNode::Clutch { axis, .. }) => DriveNode::Clutch {
++                    axis,
++                    powered: self.signal_at(pos, registry),
++                },
++                Some(node) => node,
++                None => continue,
++            };
++            nodes.insert((pos[0], pos[1], pos[2]), node);
++        }
++        self.speeds = create_drive::solve(&nodes);
++        self.propellers.clear();
++        self.rpm = 0.0;
++        for (&(x, y, z), node) in &nodes {
++            let DriveNode::Propeller(facing) = *node else {
++                continue;
++            };
++            let rpm = self.speeds.get(&(x, y, z)).copied().unwrap_or(0.0);
++            let reversed = has_property(registry, self.blocks[&[x, y, z]], "reversed");
++            let arm = corner([x, y, z]) + DVec3::splat(0.5) - self.rotation_point;
++            self.propellers
++                .push((arm, ship::propeller_force(facing, reversed, rpm)));
++            if rpm.abs() > self.rpm.abs() {
++                self.rpm = rpm;
++            }
++        }
++    }
++
++    fn column_packet(&self, encoder: &ChunkEncoder, (x, z): (i32, i32)) -> Vec<u8> {
++        let mut chunk = Chunk::empty(x, z);
++        for (&[bx, by, bz], &id) in &self.blocks {
++            if (bx >> 4, bz >> 4) == (x, z) {
++                chunk.set(bx, by, bz, id.0);
++            }
++        }
++        C::LevelChunkWithLight(encoder.encode(&chunk, &HashMap::new())).encode()
++    }
++
++    /// `sable info`: one line the fixture's patterns read (horizon_aeronautics_flight.py 28-40).
++    fn info(&self) -> Text {
++        let p = self.state.position;
++        let (linear, angular) = ship::velocities(&self.state);
++        let [qx, qy, qz, qw] = ship::orientation(self.state.yaw).to_array();
++        Text::literal(format!(
++            "Sub-level {}: Position: {:.6} {:.6} {:.6}, Linear Velocity: {:.6} {:.6} {:.6}, \
++             Angular Velocity: {:.6} {:.6} {:.6}, Orientation: {:.6} {:.6} {:.6} {:.6}, \
++             Mass: {:.3}, Propeller RPM: {:.1}",
++            uuid_string(self.id),
++            p.x,
++            p.y,
++            p.z,
++            linear.x,
++            linear.y,
++            linear.z,
++            angular.x,
++            angular.y,
++            angular.z,
++            qx,
++            qy,
++            qz,
++            qw,
++            self.body.mass,
++            self.rpm,
++        ))
++    }
++
++    /// `data get block … RotationSpeed` on one of the ship's kinetic blocks.
++    fn rotation_speed(&self, [x, y, z]: [i32; 3]) -> Result<Text, Text> {
++        let Some(speed) = self.speeds.get(&(x, y, z)) else {
++            return Err(Text::tr("arguments.nbtpath.nothing_found", &[&"RotationSpeed"]));
++        };
++        Ok(Text::translate(
++            "commands.data.block.query",
++            &[
++                Text::literal(x.to_string()),
++                Text::literal(y.to_string()),
++                Text::literal(z.to_string()),
++                Text::literal(format!("{speed:?}f")),
++            ],
++        ))
++    }
++}
++
++impl Game<'_> {
++    /// The server tick's ship pass: flight while the level runs and `sable paused` is off,
++    /// then the packets every viewer needs, every tick (the clock runs while frozen).
++    pub(super) fn tick_ships(&mut self, running: bool) {
++        if !native_flight() || self.ships.list.is_empty() {
++            return;
++        }
++        if running && !self.ships.paused {
++            let mut scene = SceneCollisions {
++                world: &self.world,
++                binding: self.collision,
++                subject: None,
++            };
++            for craft in &mut self.ships.list {
++                let input = ship::ship_input(&craft.propellers, &craft.body, craft.state.yaw);
++                craft.state = ship::ship_step(craft.state, &craft.body, input, |bounds, motion| {
++                    scene.resolve(bounds, motion, 0.0, false).unwrap_or_else(|e| {
++                        log::warn!("Horizon: ship collision: {e}");
++                        Vec3::ZERO
++                    })
++                });
++            }
++        }
++        self.ships.tick = self.ships.tick.wrapping_add(1);
++        self.send_ships();
++    }
++
++    /// Start, plot columns and Finalize to each new viewer, edited columns to the others,
++    /// then the clock and every ship's pose to all of them.
++    fn send_ships(&mut self) {
++        let Some(host) = self.lan.as_ref() else {
++            return;
++        };
++        let hub = &host.hub;
++        let tick = self.ships.tick;
++        let entries = self
++            .ships
++            .list
++            .iter()
++            .map(|craft| ship::snapshot_entry(craft.plot, &craft.state, craft.rotation_point))
++            .collect();
++        let [info, snapshot] = ship::tick_packets(tick, entries).map(|packet| payload(&packet));
++        for craft in &mut self.ships.list {
++            craft
++                .viewers
++                .retain(|&conn| hub.guests.iter().any(|g| g.conn == conn && hub.here(g)));
++        }
++        for g in hub.guests.iter().filter(|g| hub.here(g)) {
++            for craft in &mut self.ships.list {
++                if craft.viewers.insert(g.conn) {
++                    let pose = craft.pose();
++                    let start = ship::start_packet(craft.id, craft.plot, craft.bounds, pose, tick);
++                    g.sender.send(payload(&start));
++                    for &column in &craft.columns {
++                        g.sender.send(craft.column_packet(&hub.encoder, column));
++                    }
++                    g.sender.send(payload(&Packet::Finalize(craft.plot)));
++                } else {
++                    for &column in &craft.changed {
++                        g.sender.send(craft.column_packet(&hub.encoder, column));
++                    }
++                }
++            }
++            g.sender.send(info.clone());
++            g.sender.send(snapshot.clone());
++        }
++        for craft in &mut self.ships.list {
++            craft.changed.clear();
++        }
++    }
++
++    /// `setblock` keeps a creative motor's `ScrollValue` (Horizon has no block entity for it)
++    /// for the ship it may be assembled into. True when the value changed.
++    pub(super) fn note_motor_scroll(&mut self, pos: [i32; 3], nbt: Option<&str>) -> bool {
++        if !native_flight() {
++            return false;
++        }
++        let placed = self.world.block(pos[0], pos[1], pos[2]);
++        let scroll = nbt
++            .and_then(ship::scroll_value)
++            .filter(|_| block_name(self.pack.assets.registry, placed) == CREATIVE_MOTOR);
++        match scroll {
++            Some(value) => self.ships.motor_scroll.insert(pos, value) != Some(value),
++            None => {
++                self.ships.motor_scroll.remove(&pos);
++                false
++            }
++        }
++    }
++
++    /// `sable …`, and `setblock` or `data get block … RotationSpeed` inside a ship's plot,
++    /// while native flight is on. None: not a ship command; the dispatcher runs it.
++    pub(super) fn ship_command(&mut self, command: &str) -> Option<bool> {
++        if !native_flight() || self.ui.registries.permission < 2 {
++            return None;
++        }
++        let words: Vec<&str> = command.split_whitespace().collect();
++        let reply = match words.as_slice() {
++            ["sable", rest @ ..] => self.sable_command(rest),
++            ["setblock", x, y, z, block @ ..] if !block.is_empty() => {
++                let pos = block_pos([*x, *y, *z])?;
++                let index = self.ships.list.iter().position(|s| s.in_plot(pos))?;
++                self.plot_setblock(index, pos, block)
++            }
++            ["data", "get", "block", x, y, z, "RotationSpeed"] => {
++                let pos = block_pos([*x, *y, *z])?;
++                let craft = self.ships.list.iter().find(|s| s.in_plot(pos))?;
++                craft.rotation_speed(pos)
++            }
++            _ => return None,
++        };
++        Some(match reply {
++            Ok(message) => {
++                self.feedback(message);
++                true
++            }
++            Err(message) => {
++                self.command_failure(message);
++                false
++            }
++        })
++    }
++
++    fn sable_command(&mut self, words: &[&str]) -> Result<Text, Text> {
++        match words {
++            ["assemble", "area", x1, y1, z1, x2, y2, z2] => {
++                match (block_pos([*x1, *y1, *z1]), block_pos([*x2, *y2, *z2])) {
++                    (Some(from), Some(to)) => self.assemble(from, to),
++                    _ => Err(Text::literal("Expected six whole block coordinates")),
++                }
++            }
++            ["info", target] => {
++                let index = self.ships.find(target)?;
++                Ok(self.ships.list[index].info())
++            }
++            ["teleport", target, x, y, z, angles @ ..] if angles.len() <= 2 => {
++                let index = self.ships.find(target)?;
++                let numbers: Option<Vec<f64>> = [x, y, z]
++                    .into_iter()
++                    .chain(angles)
++                    .map(|word| word.parse::<f64>().ok().filter(|v| v.is_finite()))
++                    .collect();
++                let Some(numbers) = numbers else {
++                    return Err(Text::literal("Expected numbers: x y z [yaw [pitch]]"));
++                };
++                let craft = &mut self.ships.list[index];
++                // Ships only yaw: a pitch is accepted and left out.
++                let yaw = numbers.get(3).map_or(craft.state.yaw, |deg| deg.to_radians());
++                craft.state = ShipState {
++                    position: DVec3::new(numbers[0], numbers[1], numbers[2]),
++                    yaw,
++                    ..ShipState::default()
++                };
++                Ok(Text::literal(format!(
++                    "Teleported sub-level {} to {:.6} {:.6} {:.6} with yaw {:.3}",
++                    uuid_string(craft.id),
++                    numbers[0],
++                    numbers[1],
++                    numbers[2],
++                    yaw.to_degrees(),
++                )))
++            }
++            ["paused"] => Ok(Text::literal(format!(
++                "Sub-level physics paused: {}",
++                self.ships.paused
++            ))),
++            ["paused", value] => {
++                let Ok(paused) = value.parse::<bool>() else {
++                    return Err(Text::literal("Expected true or false"));
++                };
++                self.ships.paused = paused;
++                Ok(Text::literal(format!("Sub-level physics paused: {paused}")))
++            }
++            ["forceload", "add", target] => {
++                let index = self.ships.find(target)?;
++                Ok(Text::literal(format!(
++                    "Sub-level {} stays loaded",
++                    uuid_string(self.ships.list[index].id)
++                )))
++            }
++            _ => Err(Text::literal(USAGE)),
++        }
++    }
++
++    /// `sable assemble area`: the box's blocks leave the world for a new ship in its own plot.
++    fn assemble(&mut self, from: [i32; 3], to: [i32; 3]) -> Result<Text, Text> {
++        let min = [0, 1, 2].map(|i| from[i].min(to[i]));
++        let max = [0, 1, 2].map(|i| from[i].max(to[i]));
++        if (0..3).any(|i| max[i] - min[i] >= MAX_SPAN) {
++            return Err(Text::literal(format!(
++                "The area is longer than {MAX_SPAN} blocks along an axis"
++            )));
++        }
++        let chunks = &self.world.chunks;
++        let loaded = (min[0] >> 4..=max[0] >> 4)
++            .all(|x| (min[2] >> 4..=max[2] >> 4).all(|z| chunks.contains_key(&(x, z))));
++        if !loaded {
++            return Err(Text::tr("argument.pos.unloaded", &[]));
++        }
++        let registry = self.pack.assets.registry;
++        let found: Vec<([i32; 3], BlockStateId)> = (min[0]..=max[0])
++            .flat_map(|x| (min[1]..=max[1]).map(move |y| (x, y)))
++            .flat_map(|(x, y)| (min[2]..=max[2]).map(move |z| [x, y, z]))
++            .map(|pos| (pos, self.world.block(pos[0], pos[1], pos[2])))
++            .filter(|&(_, id)| !is_air(block_name(registry, id)))
++            .collect();
++        let masses: Vec<(DVec3, f64)> = found
++            .iter()
++            .map(|&(pos, id)| (corner(pos), ship::block_mass(block_name(registry, id))))
++            .collect();
++        let Some((body, centre)) = ship::body_of(&masses) else {
++            return Err(Text::literal("There are no blocks to assemble in that area"));
++        };
++        let side = 1 << LOG_PLOT_SIZE;
++        let plot = (self.ships.plots_used % side, self.ships.plots_used / side);
++        let Some((origin_x, origin_z)) = plot_chunk_origin(plot.0, plot.1) else {
++            return Err(Text::literal("No free sub-level plot is left"));
++        };
++        self.ships.plots_used += 1;
++        let low = found.iter().fold([i32::MAX; 3], |low, &(pos, _)| {
++            [0, 1, 2].map(|i| low[i].min(pos[i]))
++        });
++        let high = found.iter().fold([i32::MIN; 3], |high, &(pos, _)| {
++            [0, 1, 2].map(|i| high[i].max(pos[i]))
++        });
++        let shift = [
++            origin_x * 16 + PLOT_MARGIN - low[0],
++            0,
++            origin_z * 16 + PLOT_MARGIN - low[2],
++        ];
++        let to_plot = |pos: [i32; 3]| [0, 1, 2].map(|i| pos[i] + shift[i]);
++        let blocks: BTreeMap<[i32; 3], BlockStateId> =
++            found.iter().map(|&(pos, id)| (to_plot(pos), id)).collect();
++        let world_scroll = &mut self.ships.motor_scroll;
++        let motor_scroll = found
++            .iter()
++            .filter(|&&(_, id)| block_name(registry, id) == CREATIVE_MOTOR)
++            .filter_map(|&(pos, _)| Some((to_plot(pos), world_scroll.remove(&pos)?)))
++            .collect();
++        let columns = blocks.keys().map(|pos| (pos[0] >> 4, pos[2] >> 4)).collect();
++        let id = new_ship_id(self.ships.plots_used);
++        let mut craft = Ship {
++            id,
++            plot,
++            bounds: Bounds {
++                min: to_plot(low),
++                max: to_plot(high),
++            },
++            rotation_point: centre + corner(shift),
++            blocks,
++            motor_scroll,
++            columns,
++            changed: BTreeSet::new(),
++            viewers: HashSet::new(),
++            body,
++            state: ShipState {
++                position: centre,
++                ..ShipState::default()
++            },
++            speeds: BTreeMap::new(),
++            propellers: Vec::new(),
++            rpm: 0.0,
++        };
++        craft.refresh(registry);
++        // Strict: no drops, no neighbour updates, as `setblock … strict`.
++        let air = self.world.air;
++        for &(pos, _) in &found {
++            if let Err(e) = self.place_state(pos, air, true) {
++                log::warn!("Horizon: assembly kept the block at {pos:?}: {}", e.message.plain());
++            }
++        }
++        let message = format!(
++            "Assembled {} blocks into a new sub-level {} (mass {:.2})",
++            found.len(),
++            uuid_string(id),
++            body.mass,
++        );
++        self.ships.list.push(craft);
++        Ok(Text::literal(message))
++    }
++
++    /// `setblock` at a ship's plot position edits the ship.
++    fn plot_setblock(
++        &mut self,
++        index: usize,
++        pos: [i32; 3],
++        words: &[&str],
++    ) -> Result<Text, Text> {
++        let mut words = words.to_vec();
++        if words.len() > 1
++            && matches!(words.last(), Some(&("replace" | "destroy" | "keep" | "strict")))
++        {
++            words.pop();
++        }
++        let text = words.join(" ");
++        let (state_text, nbt) = match text.find('{') {
++            Some(at) => (&text[..at], Some(&text[at..])),
++            None => (text.as_str(), None),
++        };
++        let registry = self.pack.assets.registry;
++        let state = render_control::parse_state(registry, state_text.trim())
++            .map_err(|e| Text::literal(e.to_string()))?;
++        let name = block_name(registry, state);
++        let craft = &mut self.ships.list[index];
++        if !craft.contains(pos) {
++            return Err(Text::literal("That position is outside the sub-level"));
++        }
++        let before = craft.blocks.get(&pos).copied();
++        if is_air(name) {
++            craft.blocks.remove(&pos);
++        } else {
++            craft.blocks.insert(pos, state);
++        }
++        let replaced = craft.blocks.get(&pos).copied() != before;
++        if replaced {
++            craft.motor_scroll.remove(&pos);
++        }
++        let scrolled = name == CREATIVE_MOTOR
++            && nbt
++                .and_then(ship::scroll_value)
++                .is_some_and(|value| craft.motor_scroll.insert(pos, value) != Some(value));
++        if !replaced && !scrolled {
++            return Err(Text::tr("commands.setblock.failed", &[]));
++        }
++        craft.columns.insert((pos[0] >> 4, pos[2] >> 4));
++        craft.changed.insert((pos[0] >> 4, pos[2] >> 4));
++        craft.refresh(registry);
++        Ok(Text::tr("commands.setblock.success", &[&pos[0], &pos[1], &pos[2]]))
++    }
++}
 diff --git a/crates/horizon-client/src/game/spill.rs b/crates/horizon-client/src/game/spill.rs
 index d45c0af..a37c6db 100644
 --- a/crates/horizon-client/src/game/spill.rs
@@ -20812,7 +22025,7 @@ index 504f2c1..bbe8e18 100644
  fn declared_non_cube_and_cutout_blocks_do_not_occlude_neighbors() {
      let scratch = std::env::temp_dir().join(format!(
 diff --git a/crates/horizon-client/src/net.rs b/crates/horizon-client/src/net.rs
-index 74e6f55..2fc3c9e 100644
+index 74e6f55..aeca220 100644
 --- a/crates/horizon-client/src/net.rs
 +++ b/crates/horizon-client/src/net.rs
 @@ -6,6 +6,7 @@
@@ -20865,12 +22078,16 @@ index 74e6f55..2fc3c9e 100644
      probe: Option<&Mutex<probe::Summary>>,
  ) -> Result<String, String> {
      let mut register_sent = false;
-@@ -959,7 +965,11 @@ fn receive_play(
+@@ -959,7 +965,15 @@ fn receive_play(
          // A move here can precede the local player's first ClientTickEnd and get it kicked.
          if !register_sent && !reader.is_memory() {
              register_sent = true;
 -            let channels = format!("{}\0{}\0", crate::modsync::CHANNEL, crate::sable::CHANNEL);
 +            let mut channels = format!("{}\0{}\0", crate::modsync::CHANNEL, crate::sable::CHANNEL);
++            for (native, _) in crate::sable::NATIVE_CHANNELS {
++                channels.push_str(native);
++                channels.push('\0');
++            }
 +            if probed_protocol == Some(767) && jei_viewer_enabled() {
 +                channels.push_str(crate::jei::RESULT);
 +                channels.push('\0');
@@ -20878,7 +22095,7 @@ index 74e6f55..2fc3c9e 100644
              let body = play::Serverbound::CustomPayload(cfg::CustomPayload {
                  channel: "minecraft:register".into(),
                  data: channels.into_bytes(),
-@@ -979,17 +989,17 @@ fn receive_play(
+@@ -979,17 +993,17 @@ fn receive_play(
              /// игрока. Шлём абсолютную позицию спавна из логина, чтобы
              /// сервер начал размещение игрока (точную точку затем поправит
              /// SetDefaultSpawnPosition / настоящий телепорт).
@@ -20907,7 +22124,7 @@ index 74e6f55..2fc3c9e 100644
              }
          }
          match packet {
-@@ -1045,7 +1055,7 @@ fn receive_play(
+@@ -1045,7 +1059,7 @@ fn receive_play(
                  if probed_protocol == Some(767) {
                      horizon_protocol::translation::deactivate();
                  }
@@ -20916,7 +22133,7 @@ index 74e6f55..2fc3c9e 100644
                      reader,
                      shared_writer,
                      configuring,
-@@ -1225,7 +1235,8 @@ fn receive_play(
+@@ -1225,7 +1239,8 @@ fn receive_play(
                          | ADVANCED_OPEN_SCREEN_CHANNEL
                          | ADVANCED_CONTAINER_DATA_CHANNEL
                          | CONTRAPTION_STALL_CHANNEL
@@ -20926,7 +22143,7 @@ index 74e6f55..2fc3c9e 100644
                      || (p.channel == CBC_ANIMATE_CHANNEL
                          && matches!(
                              p.data.first(),
-@@ -1347,10 +1358,13 @@ fn configure(
+@@ -1347,10 +1362,13 @@ fn configure(
      resources: &Path,
      probed: Option<i32>,
      probe: Option<&Mutex<probe::Summary>>,
@@ -20941,7 +22158,7 @@ index 74e6f55..2fc3c9e 100644
      let mut empty_neoforge_query = false;
      let reply = |p: cfg::Serverbound| -> Result<(), String> {
          let mut body = p.encode();
-@@ -1408,6 +1422,14 @@ fn configure(
+@@ -1408,6 +1426,14 @@ fn configure(
                      data: hash.to_vec(),
                  }))?;
              }
@@ -20956,7 +22173,7 @@ index 74e6f55..2fc3c9e 100644
              // ModSync: content blocks pushed by a Horizon-aware server. One-way
              // (no reply); a malformed payload is a status message, not a
              // disconnect — the server may keep sending configuration packets.
-@@ -1478,6 +1500,10 @@ fn configure(
+@@ -1478,6 +1504,10 @@ fn configure(
                              let _ = buf_ext::read_varint_at(q, &mut pos);
                          }
                          wheel_channel |= q.get(pos).is_some() && id == STEERING_WHEEL_CHANNEL;
@@ -20967,7 +22184,7 @@ index 74e6f55..2fc3c9e 100644
                          if q.get(pos).is_some()
                              && version == "1"
                              && crate::sable::is_clientbound(&id)
-@@ -1642,6 +1668,11 @@ fn configure(
+@@ -1642,6 +1672,11 @@ fn configure(
                      p.data.len(),
                      &p.data[..p.data.len().min(32)]
                  );
@@ -20979,7 +22196,7 @@ index 74e6f55..2fc3c9e 100644
                  receive_brand(&p, send);
              }
              cfg::Clientbound::Ping(p) => reply(cfg::Serverbound::Pong(p))?,
-@@ -1710,6 +1741,9 @@ fn configure(
+@@ -1710,6 +1745,9 @@ fn configure(
                  }
                  configuring.store(false, Ordering::Relaxed);
                  if probed == Some(767) {
@@ -20989,7 +22206,7 @@ index 74e6f55..2fc3c9e 100644
                      let _ = send.send(Event::SteeringWheelSupport(steering_wheel_transport(
                          wheel_channel,
                          empty_neoforge_query,
-@@ -1718,7 +1752,8 @@ fn configure(
+@@ -1718,7 +1756,8 @@ fn configure(
                  if sable_negotiated {
                      let _ = send.send(Event::SableNegotiated);
                  }
@@ -20999,7 +22216,7 @@ index 74e6f55..2fc3c9e 100644
              }
              _ => {}
          }
-@@ -1731,6 +1766,10 @@ fn steering_wheel_transport(advertised: bool, empty_neoforge_query: bool) -> boo
+@@ -1731,6 +1770,10 @@ fn steering_wheel_transport(advertised: bool, empty_neoforge_query: bool) -> boo
      advertised || empty_neoforge_query
  }
  
@@ -21010,7 +22227,7 @@ index 74e6f55..2fc3c9e 100644
  fn receive_brand(payload: &cfg::CustomPayload, send: &dyn EventSender) {
      if payload.channel == "minecraft:brand"
          && let Ok(brand) = horizon_protocol::buf::Reader::new(&payload.data).string(32767)
-@@ -1821,18 +1860,15 @@ fn probe_server_version(address: &str) -> Option<(i32, String)> {
+@@ -1821,18 +1864,15 @@ fn probe_server_version(address: &str) -> Option<(i32, String)> {
      // при неудачной пробе сервер кикает "Incompatible client". Три попытки,
      // затем последний известный ответ этого сервера.
      let file = std::path::Path::new(PROBED_VERSIONS);
@@ -21032,7 +22249,7 @@ index 74e6f55..2fc3c9e 100644
          }
      }
      let remembered = std::fs::read_to_string(file)
-@@ -2044,6 +2080,15 @@ mod tests {
+@@ -2044,6 +2084,15 @@ mod tests {
              )
          });
          let mut server = Connection::local(server);
@@ -21048,7 +22265,7 @@ index 74e6f55..2fc3c9e 100644
          server
              .send(
                  &cfg::Clientbound::CustomPayload(cfg::CustomPayload {
-@@ -2077,7 +2122,8 @@ mod tests {
+@@ -2077,7 +2126,8 @@ mod tests {
              cfg::Serverbound::decode(id, &body).unwrap(),
              cfg::Serverbound::FinishConfiguration(Empty)
          );
@@ -21058,7 +22275,7 @@ index 74e6f55..2fc3c9e 100644
          std::fs::remove_dir_all(
              std::env::temp_dir().join(format!("horizon-content-identity-{}", std::process::id())),
          )
-@@ -2301,6 +2347,7 @@ mod tests {
+@@ -2301,6 +2351,7 @@ mod tests {
                  &Cookies::default(),
                  Path::new("."),
                  None,
@@ -21066,7 +22283,7 @@ index 74e6f55..2fc3c9e 100644
                  None,
              )
          });
-@@ -2373,6 +2420,7 @@ mod tests {
+@@ -2373,6 +2424,7 @@ mod tests {
                  &Cookies::default(),
                  Path::new("."),
                  None,
@@ -21074,7 +22291,7 @@ index 74e6f55..2fc3c9e 100644
                  None,
              )
          });
-@@ -2422,6 +2470,7 @@ mod tests {
+@@ -2422,6 +2474,7 @@ mod tests {
                  &thread_cookies,
                  Path::new("."),
                  None,
@@ -21356,10 +22573,56 @@ index f9c01a9..11da840 100644
  
  #[cfg(test)]
 diff --git a/crates/horizon-client/src/sable.rs b/crates/horizon-client/src/sable.rs
-index 49c3556..771ab8c 100644
+index 49c3556..0756505 100644
 --- a/crates/horizon-client/src/sable.rs
 +++ b/crates/horizon-client/src/sable.rs
-@@ -198,13 +198,22 @@ fn read_snapshot(r: &mut Reader<'_>) -> Result<SableSnapshot> {
+@@ -112,9 +112,36 @@ pub fn resident_entity_flag(id: i32, payload: &[u8]) -> Option<bool> {
+     }
+ }
+ 
++/// Horizon-native channel ids carrying the same payload bytes as the `sable:*` packet beside them.
++pub const NATIVE_CHANNELS: [(&str, &str); 15] = [
++    ("horizon:sublevel_snapshot", CHANNEL),
++    ("horizon:sublevel_snapshot_info", "sable:snapshot_info_packet"),
++    ("horizon:sublevel_start", "sable:start_tracking_sub_level"),
++    ("horizon:sublevel_finalize", "sable:finalize_sub_level"),
++    ("horizon:sublevel_stop", "sable:stop_tracking_sub_level"),
++    ("horizon:sublevel_bounds", "sable:change_bounds_sublevel"),
++    ("horizon:sublevel_name", "sable:change_sub_level_name"),
++    ("horizon:sublevel_split", "sable:recently_split_sub_level"),
++    ("horizon:sublevel_stop_moving", "sable:stop_moving_sub_level"),
++    ("horizon:sublevel_freeze_player", "sable:freeze_player"),
++    ("horizon:sublevel_physics_property", "sable:physics_property"),
++    ("horizon:sublevel_dimension_physics", "sable:dimension_physics"),
++    ("horizon:sublevel_floating_material", "sable:floating_material"),
++    ("horizon:sublevel_udp_activation", "sable:udp_activation"),
++    ("horizon:sublevel_enter_gizmo", "sable:enter_gizmo_mode"),
++];
++
++/// The `sable:*` id a channel decodes as; other ids pass through unchanged.
++pub fn sable_channel(channel: &str) -> &str {
++    NATIVE_CHANNELS
++        .iter()
++        .find(|(native, _)| *native == channel)
++        .map_or(channel, |&(_, sable)| sable)
++}
++
+ pub fn is_clientbound(channel: &str) -> bool {
+     matches!(
+-        channel,
++        sable_channel(channel),
+         CHANNEL
+             | "sable:snapshot_info_packet"
+             | "sable:start_tracking_sub_level"
+@@ -134,6 +161,7 @@ pub fn is_clientbound(channel: &str) -> bool {
+ }
+ 
+ pub fn decode(channel: &str, data: &[u8]) -> Result<Option<Packet>> {
++    let channel = sable_channel(channel);
+     let mut r = Reader::new(data);
+     let packet = match channel {
+         CHANNEL => Packet::Snapshot(read_snapshot(&mut r)?),
+@@ -198,13 +226,22 @@ fn read_snapshot(r: &mut Reader<'_>) -> Result<SableSnapshot> {
      for _ in 0..count {
          let plot_coordinate = r.i64()?;
          let pose = read_pose(r)?;
@@ -21384,7 +22647,7 @@ index 49c3556..771ab8c 100644
          });
      }
      Ok(SableSnapshot {
-@@ -647,4 +656,19 @@ mod tests {
+@@ -647,4 +684,19 @@ mod tests {
          fixture("sable:enter_gizmo_mode", Packet::EnterGizmo, |_| {});
          assert_eq!(decode("sable:punch_sub_level", &[]).unwrap(), None);
      }
@@ -21405,10 +22668,18 @@ index 49c3556..771ab8c 100644
 +    }
  }
 diff --git a/crates/horizon-client/src/sublevel.rs b/crates/horizon-client/src/sublevel.rs
-index 9d5ae80..701cd49 100644
+index 9d5ae80..b15b004 100644
 --- a/crates/horizon-client/src/sublevel.rs
 +++ b/crates/horizon-client/src/sublevel.rs
-@@ -41,25 +41,34 @@ impl Default for SubLevelPose {
+@@ -14,6 +14,7 @@ use std::{
+ };
+ 
+ mod collision;
++pub mod encode;
+ pub use collision::DeckRider;
+ 
+ const INTERPOLATION_DELAY: f64 = 1.5;
+@@ -41,25 +42,34 @@ impl Default for SubLevelPose {
  impl SubLevelPose {
      pub fn orientation(self) -> DQuat {
          let [x, y, z, w] = self.rotation.map(f64::from);
@@ -21450,7 +22721,7 @@ index 9d5ae80..701cd49 100644
              rotation_point: DVec3::from(self.rotation_point)
                  .lerp(DVec3::from(to.rotation_point), t)
                  .to_array(),
-@@ -145,11 +154,12 @@ impl SubLevel {
+@@ -145,11 +155,12 @@ impl SubLevel {
              }
              if offset < 0.0 {
                  return before.map_or(pose, |(_, earlier_tick, earlier)| {
@@ -21468,7 +22739,7 @@ index 9d5ae80..701cd49 100644
                  });
              }
              before = Some((index, sample_tick, pose));
-@@ -159,11 +169,11 @@ impl SubLevel {
+@@ -159,11 +170,11 @@ impl SubLevel {
          };
          if !self.stopped && index > 0 {
              let (earlier_tick, earlier) = self.history[index - 1];
@@ -21485,7 +22756,7 @@ index 9d5ae80..701cd49 100644
          }
          latest
      }
-@@ -362,7 +372,13 @@ impl SnapshotClock {
+@@ -362,7 +373,13 @@ impl SnapshotClock {
              return -INTERPOLATION_DELAY;
          };
          if !info.stopped {
@@ -21500,7 +22771,7 @@ index 9d5ae80..701cd49 100644
              self.speed += (measured - self.speed) * 0.05;
          }
          let latest = f64::from(info.tick);
-@@ -721,17 +737,21 @@ impl SubLevelManager {
+@@ -721,17 +738,21 @@ impl SubLevelManager {
              else {
                  continue;
              };
@@ -21533,7 +22804,7 @@ index 9d5ae80..701cd49 100644
                  }
              }
              level.linear_velocity = entry.linear_velocity;
-@@ -1074,4 +1094,65 @@ mod tests {
+@@ -1074,4 +1095,65 @@ mod tests {
          // Offset (2, 1, 1) becomes (1, 1, -2) under a positive Y rotation.
          assert!((result - DVec3::new(3.25, 3.0, 1.5)).length() < 1e-6);
      }
@@ -21599,6 +22870,360 @@ index 9d5ae80..701cd49 100644
 +        );
 +    }
  }
+diff --git a/crates/horizon-client/src/sublevel/encode.rs b/crates/horizon-client/src/sublevel/encode.rs
+new file mode 100644
+index 0000000..a64b5a1
+--- /dev/null
++++ b/crates/horizon-client/src/sublevel/encode.rs
+@@ -0,0 +1,348 @@
++//! Server-side encoder for sub-level packets: the byte-for-byte inverse of `sable::decode`.
++//!
++//! Each `Packet` kind travels on its own `horizon:sublevel_*` channel (`sable::NATIVE_CHANNELS`)
++//! with the payload layout `sable::decode` reads, so the client has one decode path.
++
++use crate::{
++    sable::{Bounds, DimensionPhysics, NATIVE_CHANNELS, Packet, Plot, plot_coord_long},
++    sublevel::SubLevelPose,
++};
++use horizon_protocol::buf::Writer;
++
++/// Channel id and payload bytes for `packet`.
++pub fn encode(packet: &Packet) -> (&'static str, Vec<u8>) {
++    let mut w = Writer::new();
++    let sable_id = match packet {
++        Packet::Snapshot(snapshot) => {
++            w.i32(snapshot.interpolation_tick);
++            w.varint(snapshot.entries.len() as i32);
++            for entry in &snapshot.entries {
++                w.i64(entry.plot_coordinate);
++                write_pose(
++                    &mut w,
++                    &SubLevelPose {
++                        position: entry.position,
++                        rotation: entry.rotation,
++                        rotation_point: entry.rotation_point,
++                    },
++                );
++                write_vec3f(&mut w, entry.linear_velocity);
++                write_vec3f(&mut w, entry.angular_velocity);
++            }
++            crate::sable::CHANNEL
++        }
++        Packet::SnapshotInfo(info) => {
++            w.i32(info.elapsed_ms);
++            w.i32(info.tick);
++            w.bool(info.stopped);
++            "sable:snapshot_info_packet"
++        }
++        Packet::Start(start) => {
++            write_plot(&mut w, start.plot);
++            w.uuid(start.id);
++            write_pose(&mut w, &start.last_pose);
++            write_pose(&mut w, &start.pose);
++            write_bounds(&mut w, &start.bounds);
++            write_name(&mut w, start.name.as_deref());
++            w.i32(start.tick);
++            "sable:start_tracking_sub_level"
++        }
++        Packet::Finalize(plot) => {
++            write_plot(&mut w, *plot);
++            "sable:finalize_sub_level"
++        }
++        Packet::StopTracking(plot) => {
++            write_plot(&mut w, *plot);
++            "sable:stop_tracking_sub_level"
++        }
++        Packet::Bounds(plot, bounds) => {
++            write_plot(&mut w, *plot);
++            write_bounds(&mut w, bounds);
++            "sable:change_bounds_sublevel"
++        }
++        Packet::Name(id, name) => {
++            w.uuid(*id);
++            write_name(&mut w, name.as_deref());
++            "sable:change_sub_level_name"
++        }
++        Packet::Split { id, parent, pose } => {
++            w.uuid(*id);
++            w.uuid(*parent);
++            write_pose(&mut w, pose);
++            "sable:recently_split_sub_level"
++        }
++        Packet::StopMoving(plot) => {
++            write_plot(&mut w, *plot);
++            "sable:stop_moving_sub_level"
++        }
++        Packet::FreezePlayer(id, position) => {
++            w.uuid(*id);
++            write_vec3d(&mut w, *position);
++            "sable:freeze_player"
++        }
++        Packet::PhysicsProperty(tag) => {
++            w.nbt(tag);
++            "sable:physics_property"
++        }
++        Packet::DimensionPhysics(dimensions) => {
++            w.varint(dimensions.len() as i32);
++            for dimension in dimensions {
++                write_dimension(&mut w, dimension);
++            }
++            "sable:dimension_physics"
++        }
++        Packet::FloatingMaterial(name, tag) => {
++            w.string(name);
++            w.nbt(tag);
++            "sable:floating_material"
++        }
++        Packet::UdpActivation(id) => {
++            w.uuid(*id);
++            "sable:udp_activation"
++        }
++        Packet::EnterGizmo => "sable:enter_gizmo_mode",
++    };
++    (native_channel(sable_id), w.data)
++}
++
++fn native_channel(sable_id: &str) -> &'static str {
++    NATIVE_CHANNELS
++        .iter()
++        .find(|(_, sable)| *sable == sable_id)
++        .map(|&(native, _)| native)
++        .expect("every encoded packet has a native channel")
++}
++
++fn write_plot(w: &mut Writer, plot: Plot) {
++    w.i64(plot_coord_long(plot.0, plot.1));
++}
++
++fn write_pose(w: &mut Writer, pose: &SubLevelPose) {
++    write_vec3d(w, pose.position);
++    for c in pose.rotation {
++        w.f32(c);
++    }
++    write_vec3d(w, pose.rotation_point);
++}
++
++fn write_bounds(w: &mut Writer, bounds: &Bounds) {
++    for c in bounds.min.into_iter().chain(bounds.max) {
++        w.i32(c);
++    }
++}
++
++fn write_vec3d(w: &mut Writer, v: [f64; 3]) {
++    for c in v {
++        w.f64(c);
++    }
++}
++
++fn write_vec3f(w: &mut Writer, v: [f32; 3]) {
++    for c in v {
++        w.f32(c);
++    }
++}
++
++fn write_name(w: &mut Writer, name: Option<&str>) {
++    w.bool(name.is_some());
++    if let Some(name) = name {
++        w.string(name);
++    }
++}
++
++fn write_dimension(w: &mut Writer, d: &DimensionPhysics) {
++    w.string(&d.dimension);
++    w.i32(d.priority);
++    w.bool(d.drag.is_some());
++    if let Some(drag) = d.drag {
++        w.f32(drag);
++    }
++    w.bool(d.gravity.is_some());
++    if let Some(gravity) = d.gravity {
++        write_vec3f(w, gravity);
++    }
++    w.bool(d.pressure.is_some());
++    if let Some(pressure) = d.pressure {
++        w.f64(pressure);
++    }
++    w.bool(d.pressure_curve.is_some());
++    if let Some(curve) = &d.pressure_curve {
++        w.varint(curve.len() as i32);
++        for point in curve {
++            write_vec3d(w, *point);
++        }
++    }
++    w.bool(d.magnetic_north.is_some());
++    if let Some(north) = d.magnetic_north {
++        write_vec3f(w, north);
++    }
++    w.bool(d.ignore_chunks);
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::sable::{self, SableSnapshot, SableSnapshotEntry, SnapshotInfo, StartTracking};
++    use horizon_world::nbt::Tag;
++
++    fn pose(x: f64) -> SubLevelPose {
++        SubLevelPose {
++            position: [x, 70.5, -3.25],
++            rotation: [0.0, 0.7071068, 0.0, 0.7071068],
++            rotation_point: [10_000.5, 64.0, 2.0],
++        }
++    }
++
++    fn bounds() -> Bounds {
++        Bounds {
++            min: [-1, 0, -2],
++            max: [4, 5, 6],
++        }
++    }
++
++    fn entry(plot: Plot) -> SableSnapshotEntry {
++        SableSnapshotEntry {
++            plot_coordinate: plot_coord_long(plot.0, plot.1),
++            position: [1.5, -64.25, 3.0],
++            rotation: [0.0, 0.7071068, 0.0, 0.7071068],
++            rotation_point: [0.0, 0.5, 0.0],
++            linear_velocity: [0.1, 0.0, -0.2],
++            angular_velocity: [0.0, 0.05, 0.0],
++        }
++    }
++
++    fn tag() -> Tag {
++        Tag::compound([("mass", Tag::Int(7))])
++    }
++
++    fn every_packet() -> Vec<Packet> {
++        vec![
++            Packet::Start(StartTracking {
++                plot: (3, 5),
++                id: 0x0123_4567_89ab_cdef_0011_2233_4455_6677,
++                last_pose: pose(1.0),
++                pose: pose(2.0),
++                bounds: bounds(),
++                name: Some("Airship".to_owned()),
++                tick: 99,
++            }),
++            Packet::Start(StartTracking {
++                plot: (0, 127),
++                id: 1,
++                last_pose: pose(0.0),
++                pose: pose(0.0),
++                bounds: bounds(),
++                name: None,
++                tick: -1,
++            }),
++            Packet::Finalize((3, 5)),
++            Packet::StopTracking((-3, 5)),
++            Packet::Bounds((3, 5), bounds()),
++            Packet::Name(42, Some("Renamed".to_owned())),
++            Packet::Name(42, None),
++            Packet::Split {
++                id: 9,
++                parent: 8,
++                pose: pose(5.0),
++            },
++            Packet::StopMoving((1, 2)),
++            Packet::SnapshotInfo(SnapshotInfo {
++                elapsed_ms: 50,
++                tick: 1234,
++                stopped: true,
++            }),
++            Packet::Snapshot(SableSnapshot {
++                interpolation_tick: 77,
++                entries: vec![entry((0, 0)), entry((5, 127)), entry((-3, -7))],
++            }),
++            Packet::Snapshot(SableSnapshot {
++                interpolation_tick: 78,
++                entries: Vec::new(),
++            }),
++            Packet::FreezePlayer(7, [1.0, 2.5, -3.0]),
++            Packet::PhysicsProperty(tag()),
++            Packet::DimensionPhysics(vec![
++                DimensionPhysics {
++                    dimension: "minecraft:overworld".to_owned(),
++                    priority: 3,
++                    drag: Some(0.25),
++                    gravity: Some([0.0, -9.8, 0.0]),
++                    pressure: Some(1.5),
++                    pressure_curve: Some(vec![[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]]),
++                    magnetic_north: Some([0.0, 0.0, -1.0]),
++                    ignore_chunks: true,
++                },
++                DimensionPhysics {
++                    dimension: "minecraft:the_end".to_owned(),
++                    priority: 0,
++                    drag: None,
++                    gravity: None,
++                    pressure: None,
++                    pressure_curve: None,
++                    magnetic_north: None,
++                    ignore_chunks: false,
++                },
++            ]),
++            Packet::DimensionPhysics(Vec::new()),
++            Packet::FloatingMaterial("minecraft:oak_planks".to_owned(), tag()),
++            Packet::UdpActivation(0xfeed),
++            Packet::EnterGizmo,
++        ]
++    }
++
++    #[test]
++    fn encode_then_decode_returns_every_packet_variant() {
++        for packet in every_packet() {
++            let (channel, bytes) = encode(&packet);
++            assert!(channel.starts_with("horizon:sublevel_"), "{channel}");
++            assert!(sable::is_clientbound(channel));
++            let decoded = sable::decode(channel, &bytes).unwrap();
++            assert_eq!(decoded, Some(packet), "{channel}");
++        }
++    }
++
++    #[test]
++    fn every_variant_kind_is_covered_and_channels_are_distinct() {
++        let mut channels: Vec<_> = every_packet().iter().map(|p| encode(p).0).collect();
++        channels.sort_unstable();
++        channels.dedup();
++        assert_eq!(channels.len(), NATIVE_CHANNELS.len());
++    }
++
++    #[test]
++    fn native_channels_decode_like_their_sable_twins() {
++        let (channel, bytes) = encode(&Packet::Finalize((3, 5)));
++        let twin = sable::NATIVE_CHANNELS
++            .iter()
++            .find(|(native, _)| *native == channel)
++            .unwrap()
++            .1;
++        assert_eq!(twin, "sable:finalize_sub_level");
++        assert_eq!(
++            sable::decode(twin, &bytes).unwrap(),
++            Some(Packet::Finalize((3, 5)))
++        );
++    }
++
++    #[test]
++    fn matches_hand_built_payloads_byte_for_byte() {
++        let (channel, bytes) = encode(&Packet::SnapshotInfo(SnapshotInfo {
++            elapsed_ms: 20,
++            tick: 7,
++            stopped: true,
++        }));
++        assert_eq!(channel, "horizon:sublevel_snapshot_info");
++        assert_eq!(bytes, [0, 0, 0, 20, 0, 0, 0, 7, 1]);
++
++        let (channel, bytes) = encode(&Packet::Finalize((3, 5)));
++        assert_eq!(channel, "horizon:sublevel_finalize");
++        // ChunkPos.asLong: x in the low 32 bits, z in the high 32, big-endian on the wire.
++        assert_eq!(bytes, [0, 0, 0, 5, 0, 0, 0, 3]);
++
++        let (channel, bytes) = encode(&Packet::Name(1, Some("ab".to_owned())));
++        assert_eq!(channel, "horizon:sublevel_name");
++        let mut expected = vec![0; 15];
++        expected.extend([1, 1, 2, b'a', b'b']);
++        assert_eq!(bytes, expected);
++    }
++}
 diff --git a/crates/horizon-client/src/title/tests.rs b/crates/horizon-client/src/title/tests.rs
 index 50eda92..1a9e8ac 100644
 --- a/crates/horizon-client/src/title/tests.rs
