@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tomllib
 
+import native_generic_gameplay as generic_mobs
 import native_mowzie_gameplay as mowzie
 import native_press_gameplay as press
 import native_void_blossom_gameplay as void_blossom
@@ -444,6 +445,8 @@ def integrated(ctl, wait, home, evidence, log, profile, results):
     results.check('mowzie_umvuthi_combat', boss)
     results.check('void_blossom_hit_and_dodge', lambda: void_blossom.scene(
         ctl, wait, (70.5, mowzie.Y, 0.5), evidence, log))
+    results.check('native_generic_mobs', lambda: generic_mobs.scene(
+        ctl, wait, evidence, (100, mowzie.Y, 0)))
 
 
 def game_process(args, fixture, home, profile):
@@ -564,6 +567,8 @@ def dedicated(args, fixture, require_runner, profile):
                             results.check('server_authoritative_void_blossom', lambda: void_blossom.scene(
                                 ctl, wait, (x + 24.5, mowzie.Y, z + 0.5), args.evidence, guest_log,
                                 console=console))
+                            results.check('server_authoritative_native_generic_mobs', lambda: generic_mobs.scene(
+                                ctl, wait, args.evidence, (x + 60, mowzie.Y, z), console=console))
                     finally:
                         fixture.stop_process(guest)
         finally:
