@@ -41,20 +41,21 @@ def scene(ctl, wait, evidence, pos, *, console=None):
     command('gamerule spawn_mobs false', 'time set 18000', f'gamemode creative {target}',
             f'fill {x - 6} {y - 1} {z - 6} {x + 20} {y - 1} {z + 8} minecraft:smooth_stone',
             f'tp {target} {x} {y} {z}')
-    wait(f'{prefix}generic-arena', lambda: ctl('status'),
-         lambda value: math.dist(value['player']['position'], (x, y, z)) < 0.5, 30)
+    # Whole-number tp coordinates land on the block's centre.
+    wait('generic-arena', lambda: ctl('status'),
+         lambda value: math.dist(value['player']['position'], (x + 0.5, y, z + 0.5)) < 0.3, 30)
     report = {}
     try:
         for index, (entity, health) in enumerate(SAMPLES):
             name = entity.split(':', 1)[1]
             try:
                 command(f'summon {entity} {x + 4 + 3 * index} {y} {z + 4}')
-                first = wait(f'{prefix}generic-{name}-summoned', lambda: find(entity),
+                first = wait(f'generic-{name}-summoned', lambda: find(entity),
                              lambda rows: len(rows) == 1, 20)[0]
                 if abs(first['health'] - health) > 0.6:
                     raise RuntimeError(f'{entity} has {first["health"]} health, its data says {health}')
                 command(f'damage @e[type={entity},limit=1] 4')
-                hurt = wait(f'{prefix}generic-{name}-hurt', lambda: find(entity),
+                hurt = wait(f'generic-{name}-hurt', lambda: find(entity),
                             lambda rows: len(rows) == 1 and rows[0]['health'] < first['health'] - 0.5,
                             15)[0]
                 report[entity] = {'spawned': first, 'hurt': hurt}
