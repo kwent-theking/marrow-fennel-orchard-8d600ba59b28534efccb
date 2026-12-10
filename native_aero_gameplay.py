@@ -8,6 +8,7 @@ The server must run with HORIZON_NATIVE_FLIGHT=1. Every number is read from the 
 import json
 import math
 import re
+import time
 
 
 MOTOR_RPM = 256  # fixture line 19
@@ -26,6 +27,7 @@ SECOND_SHIP_OFFSET = 20
 NUMBER = r'[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?'
 UUID = r'[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}'
 COMMAND_TIMEOUT = 90
+STEP_TIMEOUT = 30
 
 
 def server_runner(ctl, console):
@@ -96,15 +98,21 @@ def game_time(run):
 
 
 def step_physics(run, ticks):  # fixture lines 43-57
+    # The server paces `tick step` at its tick rate, so the clock is still moving when the command
+    # replies (CI 48673235262: 8-9 of 12 read back). Poll until it stops at the requested count.
     start = game_time(run)
     run(f'tick step {ticks}')
+    deadline = time.monotonic() + STEP_TIMEOUT
     elapsed = 0
-    for _ in range(8):
+    while time.monotonic() < deadline:
         elapsed = game_time(run) - start
         if elapsed >= ticks:
             break
     if elapsed != ticks:
         raise RuntimeError(f'Expected {ticks} frozen-server steps, observed {elapsed}')
+    settled = game_time(run) - start
+    if settled != ticks:
+        raise RuntimeError(f'Expected {ticks} frozen-server steps, observed {settled} after settling')
 
 
 def fly(run, ticks):
