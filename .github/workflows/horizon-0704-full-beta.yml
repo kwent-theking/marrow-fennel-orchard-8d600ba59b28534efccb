@@ -1,7 +1,8 @@
 name: Horizon 0704 full-playable beta
 on:
   push:
-    branches: [ci/horizon-0704-full-beta]
+    # One branch per swarm candidate (ci/horizon-0704-<name>); the shared full-beta branch still matches.
+    branches: ['ci/horizon-0704-*']
 permissions:
   contents: read
 env:
@@ -62,6 +63,26 @@ jobs:
           key: linux-${{ runner.arch }}-rust-${{ env.RUSTC_PIN }}-create-deps-${{ hashFiles('horizon/Cargo.lock') }}
           restore-keys: |
             linux-${{ runner.arch }}-rust-${{ env.RUSTC_PIN }}-create-deps-
+      # A candidate that changes only scenario scripts reuses the compiled target of the exact same
+      # inputs. The key has no fallback: any change to the base, patch, lock, toolchain, profile env or
+      # runner image is a miss and a full build. Every test still runs on a hit.
+      - name: Compute the exact Rust build key and pin source mtimes
+        id: rust_key
+        working-directory: horizon
+        run: |
+          set -euo pipefail
+          { git ls-files -z; git ls-files -z --others --exclude-standard; } \
+            | xargs -0 -r touch -h -d '2000-01-01 00:00:00 UTC'
+          key="$(printf '%s\n' target-0704-v1 "$HORIZON_BASE_SHA" "$HORIZON_PATCH_SHA256" "$RUSTC_PIN" \
+            "$CARGO_INCREMENTAL" "$CARGO_PROFILE_FAST_OPT_LEVEL" "$CARGO_PROFILE_TEST_DEBUG" \
+            "${ImageOS:-}" "${ImageVersion:-}" "$(sha256sum Cargo.lock)" | sha256sum | cut -c1-40)"
+          echo "key=target-0704-v1-$key" >>"$GITHUB_OUTPUT"
+      - name: Restore the Rust target built from these exact inputs
+        id: rust_target
+        uses: actions/cache/restore@v4
+        with:
+          path: horizon/target
+          key: ${{ steps.rust_key.outputs.key }}
       - name: Test the Horizon client and build the four fixture executables
         working-directory: horizon
         run: |
@@ -76,10 +97,22 @@ jobs:
           cargo test --locked -p horizon-client --bin horizon-client gecko_effects \
             >"$evidence/gecko-control-unit.log" 2>&1
           grep -Eq '^test game::gecko_effects::.* \.\.\. ok$' "$evidence/gecko-control-unit.log"
-          export HORIZON_VERSION="ci-${GITHUB_SHA:0:12}"
+          # Stamped by the patch, not the commit, so a scenario-only candidate keeps the cached build.
+          export HORIZON_VERSION="ci-${HORIZON_PATCH_SHA256:0:12}"
           cargo build --locked --profile fast -p horizon-client --bin horizon-client --bin horizon-ctl \
             -p horizon-prepare --bin horizon-prepare -p horizon-port-pack --bin horizon-port-pack \
             >"$evidence/build.log" 2>&1
+          compiled="$(cat "$evidence"/*-unit.log "$evidence/build.log" | grep -c '^ *Compiling ' || true)"
+          printf 'key=%s\ncache_hit=%s\ncompiling_lines=%s\n' "${{ steps.rust_key.outputs.key }}" \
+            "${{ steps.rust_target.outputs.cache-hit == 'true' }}" "$compiled" >"$evidence/rust-target-cache.txt"
+          echo "Rust target cache hit: ${{ steps.rust_target.outputs.cache-hit == 'true' }}, Compiling lines: $compiled" \
+            >>"$GITHUB_STEP_SUMMARY"
+      - name: Save the Rust target after its tests and build passed
+        if: ${{ steps.rust_target.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: horizon/target
+          key: ${{ steps.rust_key.outputs.key }}
       - name: Prepare all pinned public 0704 content
         id: prepare_0704
         timeout-minutes: 25
