@@ -323,6 +323,8 @@ def aeronautics_blade(ctl, wait, pos, *, console=None, probe=None):
     block_at = f'data get block {pos[0]} {pos[1]} {pos[2]}'
     held_by_guest = (f'data get entity {GUEST} SelectedItem', f'data get entity {GUEST} SelectedItemSlot',
                      f'data get entity {GUEST} Pos')
+    inventory_of_guest = f'data get entity {GUEST} Inventory'
+    abilities_of_guest = f'data get entity {GUEST} abilities'
     x, y, z = pos
     motor = (x - 2, y, z)
     shaft = (x - 1, y, z)
@@ -352,6 +354,7 @@ def aeronautics_blade(ctl, wait, pos, *, console=None, probe=None):
     wait('aeronautics-blade-player', lambda: ctl('status'),
          lambda value: value['player']['position'] == list(player))
     press.expect_inventory(ctl, wait, 'aeronautics-blade-inventory', {STOCK_BLADE: 1, WRENCH: 1})
+    probe('blade-inventory', inventory_of_guest, abilities_of_guest, note=ctl('inventory'))
     held = ctl('select', STOCK_BLADE)['held']
     probe('blade-select-stock', *held_by_guest, note=held)
     if held['item'] != STOCK_BLADE:
@@ -380,7 +383,7 @@ def aeronautics_blade(ctl, wait, pos, *, console=None, probe=None):
     wrench = ctl('select', WRENCH)
     probe('blade-select-wrench', *held_by_guest, note=wrench)
     click = ctl('interact', *pos, 'east')
-    probe('blade-wrench-click', block_at, *held_by_guest, note=click)
+    probe('blade-wrench-click', block_at, *held_by_guest, inventory_of_guest, note=click)
     try:
         reversed_powered = expect_blade('aeronautics-blade-reversed', reverse, press.MOTOR_RPM)
     except RuntimeError:
@@ -388,7 +391,7 @@ def aeronautics_blade(ctl, wait, pos, *, console=None, probe=None):
             seen = {'client_block': ctl('block', *pos), 'client_status': ctl('status')}
         except Exception as error:  # noqa: BLE001
             seen = repr(error)
-        probe('blade-reverse-missed', block_at, *held_by_guest, note=seen)
+        probe('blade-reverse-missed', block_at, *held_by_guest, inventory_of_guest, note=seen)
         raise
     server_confirmed = None
     if console is not None:
@@ -654,6 +657,8 @@ def dedicated(args, fixture, require_runner, profile):
                                 except RuntimeError:
                                     probe('frostmaw-failed', f'data get entity {GUEST} Health',
                                           f'data get entity {GUEST} Pos', f'data get entity {GUEST} playerGameType',
+                                          f'data get entity {GUEST} abilities', f'data get entity {GUEST} Invulnerable',
+                                          f'data get entity {GUEST} HurtTime', f'data get entity {GUEST} Inventory',
                                           f'execute at {GUEST} as @e[type=!minecraft:player,distance=..40,'
                                           'sort=nearest,limit=4] run data get entity @s Pos')
                                     raise
