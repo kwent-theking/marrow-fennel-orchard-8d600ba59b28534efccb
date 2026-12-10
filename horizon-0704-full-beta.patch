@@ -569,6 +569,118 @@ index 9ba4ff8..6b5c153 100644
  
      #[test]
      fn identity_tracks_order_and_properties_not_gameplay_data() {
+diff --git a/crates/horizon-client/src/crafting.rs b/crates/horizon-client/src/crafting.rs
+index c6ce0af..81ae0df 100644
+--- a/crates/horizon-client/src/crafting.rs
++++ b/crates/horizon-client/src/crafting.rs
+@@ -1188,8 +1188,39 @@ fn matches_all(ingredients: &[Ingredient], stacks: &[&ItemStack]) -> bool {
+         augment(i, ingredients, stacks, &mut owner, &mut seen)
+     })
+ }
++const RECIPE_FILES_CACHE: &str = "recipe-files-v2";
++
++/// The `.json` files in `dir` and the folders under it, each with its id path
++/// (`sub/dir/name`, as `FileToIdConverter` keeps a recipe's folders in its
++/// id), sorted by the path they sit at.
++fn nested_json_files(dir: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
++    let mut found = Vec::new();
++    let mut pending = vec![(String::new(), dir.to_path_buf())];
++    while let Some((prefix, folder)) = pending.pop() {
++        for entry in content_view::read_dir(&folder)? {
++            let path = entry.path();
++            let Some(name) = path.file_name().and_then(|n| n.to_str()).map(str::to_owned) else {
++                continue;
++            };
++            if entry.is_dir() {
++                pending.push((format!("{prefix}{name}/"), path));
++            } else if name
++                .strip_suffix(".json")
++                .is_some_and(|stem| !stem.is_empty())
++            {
++                found.push((format!("{prefix}{name}"), path));
++            }
++        }
++    }
++    found.sort();
++    Ok(found
++        .into_iter()
++        .map(|(rel, path)| (rel[..rel.len() - ".json".len()].to_owned(), path))
++        .collect())
++}
++
+ pub fn recipe_json_files(root: &Path) -> std::io::Result<Vec<(String, String, Vec<u8>)>> {
+-    let cache = horizon_world::resource_cache::Cache::for_tree(root, "recipe-files-v1", &[]);
++    let cache = horizon_world::resource_cache::Cache::for_tree(root, RECIPE_FILES_CACHE, &[]);
+     if let Some(files) = cache
+         .as_ref()
+         .and_then(|c| c.read_value::<Vec<(String, String, Vec<u8>)>>())
+@@ -1221,18 +1252,12 @@ pub fn recipe_json_files(root: &Path) -> std::io::Result<Vec<(String, String, Ve
+             entries.push(("minecraft".to_owned(), stem, path));
+         }
+     }
++    // `data/minecraft/recipe` stays flat: its `brewing` folder is not recipes.
+     for namespace in crate::mod_content::namespaces(root) {
+         let dir = root.join(format!("data/{namespace}/recipe"));
+         if content_view::is_dir(&dir) {
+-            for path in json_files(&dir)? {
+-                let stem = path
+-                    .file_stem()
+-                    .and_then(|s| s.to_str())
+-                    .unwrap_or("")
+-                    .to_owned();
+-                if !stem.is_empty() {
+-                    entries.push((namespace.clone(), stem, path));
+-                }
++            for (stem, path) in nested_json_files(&dir)? {
++                entries.push((namespace.clone(), stem, path));
+             }
+         }
+     }
+@@ -2109,7 +2134,22 @@ mod tests {
+                 deflated: false,
+             },
+         );
++        index.insert(
++            "data/ruby/recipe/sub/dir/deep.json",
++            content_view::Stored {
++                archive: number,
++                offset: 0,
++                compressed: SERVED.len() as u64,
++                size: SERVED.len() as u64,
++                crc32: crc.sum(),
++                deflated: false,
++            },
++        );
+         index.mount(&root, &[archive]).unwrap();
++        fs::create_dir_all(root.join("data/ruby/recipe/tools")).unwrap();
++        fs::write(root.join("data/ruby/recipe/tools/pick.json"), b"[]").unwrap();
++        fs::create_dir_all(root.join("data/minecraft/recipe/brewing")).unwrap();
++        fs::write(root.join("data/minecraft/recipe/brewing/ruby.json"), b"{}").unwrap();
+ 
+         let files = recipe_json_files(&root).unwrap();
+         content_view::unmount(&root);
+@@ -2120,6 +2160,12 @@ mod tests {
+             [
+                 ("minecraft".to_owned(), "stick".to_owned(), b"{}".to_vec()),
+                 ("ruby".to_owned(), "gem".to_owned(), SERVED.to_vec()),
++                (
++                    "ruby".to_owned(),
++                    "sub/dir/deep".to_owned(),
++                    SERVED.to_vec()
++                ),
++                ("ruby".to_owned(), "tools/pick".to_owned(), b"[]".to_vec()),
+             ]
+         );
+     }
+@@ -2141,7 +2187,7 @@ mod tests {
+         assert_eq!(first[0].1, "stick");
+ 
+         let cache =
+-            horizon_world::resource_cache::Cache::for_tree(&temp, "recipe-files-v1", &[]).unwrap();
++            horizon_world::resource_cache::Cache::for_tree(&temp, RECIPE_FILES_CACHE, &[]).unwrap();
+         let mut seeded = cache
+             .read_value::<Vec<(String, String, Vec<u8>)>>()
+             .unwrap();
 diff --git a/crates/horizon-client/src/creative.rs b/crates/horizon-client/src/creative.rs
 index 0d36196..da0b559 100644
 --- a/crates/horizon-client/src/creative.rs

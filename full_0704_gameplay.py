@@ -183,24 +183,34 @@ def creative_tabs(ctl, wait, evidence, registry, *, screenshot='full-0704-creati
     }
 
 
-def converted_recipe(ctl, wait, home, evidence):
+def converted_recipe(ctl, wait, home, evidence, *, console=None):
     """Craft the Create: Food samples the prepare pass made loadable: one
-    with tag ingredients and one with item ingredients."""
+    with tag ingredients and one with item ingredients. With a console the
+    dedicated server runs the commands and decides the result slot."""
     samples = read_json(home / 'full-0704-recipe-sample.json')
+    target = GUEST if console is not None else '@s'
+
+    def command(value):
+        if console is not None:
+            console.reply(value)
+        else:
+            ctl('command', value)
+
     report = {}
     for kind in ('tagged', 'plain'):
         sample = samples.get(kind)
         if sample is None:
             continue
+        name = kind if console is None else f'dedicated-{kind}'
         try:
-            report[kind] = craft_sample(ctl, wait, sample, evidence, kind)
+            report[kind] = craft_sample(ctl, wait, sample, evidence, name, command, target)
         except Exception as error:
             report[kind] = {'sample': sample, 'error': f'{type(error).__name__}: {error}'}
         finally:
-            for command in (lambda: ctl('close'), lambda: ctl('command', 'clear @s'),
-                            lambda: ctl('command', 'gamemode creative')):
+            for step in (lambda: ctl('close'), lambda: command(f'clear {target}'),
+                         lambda: command(f'gamemode creative {target}')):
                 try:
-                    command()
+                    step()
                 except ValueError:
                     pass
     failed = [kind for kind, row in report.items() if 'error' in row]
@@ -209,11 +219,12 @@ def converted_recipe(ctl, wait, home, evidence):
     return report
 
 
-def craft_sample(ctl, wait, sample, evidence, kind):
-    for command in ('gamemode survival', 'clear @s', 'effect give @s minecraft:instant_health 1 10'):
-        ctl('command', command)
+def craft_sample(ctl, wait, sample, evidence, kind, command, target):
+    for value in (f'gamemode survival {target}', f'clear {target}',
+                  f'effect give {target} minecraft:instant_health 1 10'):
+        command(value)
     for item in sample['inputs']:
-        ctl('command', f'give @s {item} 1')
+        command(f'give {target} {item} 1')
     wait(f'recipe-{kind}-inputs', lambda: ctl('inventory'),
          lambda x: all(x['counts'].get(item, 0) >= 1 for item in sample['inputs']))
     ctl('open-inventory')
@@ -534,6 +545,8 @@ def dedicated(args, fixture, require_runner, profile):
                                     passed=lambda x: not x['unseen_placeable_namespaces'] and not x['tab_errors'])
 
                             x, _, z = (int(v // 1) for v in start['player']['position'])
+                            results.check('server_authoritative_converted_mod_recipe', lambda: converted_recipe(
+                                ctl, wait, args.home, args.evidence, console=console))
                             results.check('guest_authoritative_aeronautics_stock_blade', lambda: aeronautics_blade(
                                 ctl, wait, (x + 8, 183, z), console=console))
 
