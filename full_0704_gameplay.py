@@ -548,12 +548,23 @@ def dedicated(args, fixture, require_runner, profile):
                                     passed=lambda x: not x['unseen_placeable_namespaces'] and not x['tab_errors'])
 
                             x, _, z = (int(v // 1) for v in start['player']['position'])
+
+                            def nearby(label):
+                                # Diagnostic only: what stands around the guest before a scene.
+                                try:
+                                    write_json(args.evidence / f'full-0704-dedicated-near-{label}.json',
+                                               ctl('mobs', 48))
+                                except (ValueError, RuntimeError):
+                                    pass
+
+                            nearby('blade')
                             results.check('server_authoritative_converted_mod_recipe', lambda: converted_recipe(
                                 ctl, wait, args.home, args.evidence, console=console))
                             results.check('guest_authoritative_aeronautics_stock_blade', lambda: aeronautics_blade(
                                 ctl, wait, (x + 8, 183, z), console=console))
 
                             def encounter():
+                                nearby('frostmaw')
                                 player_at = (x + 0.5, mowzie.Y, z + 0.5)
                                 console.reply(
                                     'gamerule spawn_mobs false',
