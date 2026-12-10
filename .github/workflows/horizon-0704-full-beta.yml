@@ -21,6 +21,11 @@ jobs:
     if: ${{ github.repository == 'kwent-theking/marrow-fennel-orchard-8d600ba59b28534efccb' }}
     runs-on: ubuntu-latest
     timeout-minutes: 80
+    # Drift diagnosis: six copies of the same candidate on one binary.
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -185,7 +190,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
-          name: horizon-0704-full-encrypted
+          name: horizon-0704-full-encrypted-${{ matrix.copy }}
           path: ${{ runner.temp }}/out/stand.tgz.der
           retention-days: 3
           if-no-files-found: error
