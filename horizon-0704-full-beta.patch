@@ -6815,7 +6815,7 @@ index 18af808..bd4177e 100644
          } else if let Some(b) = self.boats.iter().find(|b| b.id == id) {
              b.entity_type()
 diff --git a/crates/horizon-client/src/game/remote.rs b/crates/horizon-client/src/game/remote.rs
-index c996b59..f99e5bf 100644
+index c996b59..6fe2643 100644
 --- a/crates/horizon-client/src/game/remote.rs
 +++ b/crates/horizon-client/src/game/remote.rs
 @@ -6,6 +6,7 @@
@@ -7165,7 +7165,27 @@ index c996b59..f99e5bf 100644
                      }
                  }
                  self.sync_transporter_context();
-@@ -3762,11 +3911,11 @@ impl Game<'_> {
+@@ -3726,7 +3875,9 @@ impl Game<'_> {
+                 }
+                 3 => {
+                     let mode = p.param as i32;
++                    let was_creative = self.creative;
+                     self.set_mode_id(mode);
++                    self.remote_creative_entered(was_creative);
+                     if let Some(r) = self.remote.as_mut() {
+                         r.game_mode = mode;
+                     }
+@@ -3748,7 +3899,9 @@ impl Game<'_> {
+                 _ => {}
+             },
+             C::PlayerAbilities(p) => {
++                let was_creative = self.creative;
+                 self.creative = p.flags & 8 != 0;
++                self.remote_creative_entered(was_creative);
+                 if let Some(r) = self.remote.as_mut() {
+                     r.abilities = Some(p);
+                 }
+@@ -3762,11 +3915,11 @@ impl Game<'_> {
                  }
              }
              C::ContainerSetContent(p) => {
@@ -7179,7 +7199,7 @@ index c996b59..f99e5bf 100644
                  if let Some(r) = self.remote.as_mut() {
                      if p.container == 0 {
                          r.inventory_state_id = p.state;
-@@ -3815,7 +3964,7 @@ impl Game<'_> {
+@@ -3815,7 +3968,7 @@ impl Game<'_> {
              }
              C::ContainerSetSlot(p) => {
                  let active = self.remote_menu_id();
@@ -7188,7 +7208,45 @@ index c996b59..f99e5bf 100644
                      return Ok(());
                  }
                  if let Some(r) = self.remote.as_mut() {
-@@ -6600,6 +6749,35 @@ impl Game<'_> {
+@@ -5959,16 +6112,8 @@ impl Game<'_> {
+             out.push(packet);
+         }
+         // Creative inventory edits are sent slot by slot (SetCreativeModeSlot).
+-        let mut creative_slots = Vec::new();
+-        if self.creative {
+-            let stacks = creative_sync_stacks(&self.inventory, &self.offhand, &self.armor);
+-            for (i, stack) in stacks.into_iter().enumerate() {
+-                if stack != r.synced[i] {
+-                    r.synced[i] = stack.clone();
+-                    creative_slots.push((creative_sync_slot(i), stack));
+-                }
+-            }
+-        }
++        let stacks = creative_sync_stacks(&self.inventory, &self.offhand, &self.armor);
++        let creative_slots = creative_slot_edits(self.creative, stacks, &mut r.synced);
+         for packet in out {
+             self.send(packet);
+         }
+@@ -5991,6 +6136,18 @@ impl Game<'_> {
+             r.synced = stacks;
+         }
+     }
++    /// Creative mode began (`was_creative` false, now true): creative edits start from the
++    /// inventory as it is, so nothing changed before (survival clicks the server applied
++    /// itself) is sent as one (`creative_slot_edits`).
++    fn remote_creative_entered(&mut self, was_creative: bool) {
++        if was_creative || !self.creative {
++            return;
++        }
++        let stacks = self.creative_stacks();
++        if let Some(r) = self.remote.as_mut() {
++            r.synced = stacks;
++        }
++    }
+     /// The slots a server packet changed since `before` are as the server has them; the
+     /// others keep what was last sent, so a creative click made since still goes out.
+     fn remote_synced_since(&mut self, before: &[Option<ItemStack>]) {
+@@ -6600,6 +6757,35 @@ impl Game<'_> {
          if self.keys.contains(&KeyCode::ShiftLeft) && hands_full {
              return (InteractionResult::Pass, DryUse::default());
          }
@@ -7224,7 +7282,7 @@ index c996b59..f99e5bf 100644
          if self.jukebox_takes(hit.pos, held) {
              return (InteractionResult::Success, DryUse::default());
          }
-@@ -7636,6 +7814,7 @@ impl Game<'_> {
+@@ -7636,6 +7822,7 @@ impl Game<'_> {
          self.remote_close_local();
      }
      fn remote_close_local(&mut self) {
@@ -7232,7 +7290,7 @@ index c996b59..f99e5bf 100644
          self.recipe_ui.reset_screen();
          if let Some(r) = self.remote.as_mut() {
              r.menu = None;
-@@ -7732,6 +7911,9 @@ impl Game<'_> {
+@@ -7732,6 +7919,9 @@ impl Game<'_> {
      }
  
      fn remote_open_screen(&mut self, p: play::OpenScreen, extra: &[u8]) {
@@ -7242,7 +7300,7 @@ index c996b59..f99e5bf 100644
          // A new RecipeBookComponent owns fresh ghost slots and an overlay,
          // even when the server replaces a menu without a close packet.
          self.recipe_ui.reset_screen();
-@@ -7807,53 +7989,22 @@ impl Game<'_> {
+@@ -7807,53 +7997,22 @@ impl Game<'_> {
              self.remote_open_merchant(p.container, title);
              return;
          }
@@ -7308,7 +7366,37 @@ index c996b59..f99e5bf 100644
              r.menu_title = Some(title);
          }
          self.craft_size = if menu == "minecraft:crafting" { 3 } else { 2 };
-@@ -8403,6 +8554,12 @@ type DryUse = (DryChanges, Vec<DrySound>);
+@@ -8237,6 +8396,29 @@ fn mark_synced(
+     }
+ }
+ 
++/// One tick of `CreativeInventoryListener.slotChanged`: in creative mode, each entry of
++/// `creative_sync_stacks` that differs from `synced` is an edit to send, and counts as sent.
++/// Outside creative mode nothing is sent and the baseline follows the stacks: those changes
++/// come from clicks the server applies itself (ContainerClick), which it answers only where
++/// it disagrees. A stale baseline would send them on the first creative tick, emptying a slot
++/// the server has filled since (`handleSetCreativeModeSlot` then sends nothing back).
++fn creative_slot_edits(
++    creative: bool,
++    stacks: Vec<Option<ItemStack>>,
++    synced: &mut [Option<ItemStack>],
++) -> Vec<(i16, Option<ItemStack>)> {
++    let mut edits = Vec::new();
++    for (i, (stack, last)) in stacks.into_iter().zip(synced.iter_mut()).enumerate() {
++        if *last != stack {
++            if creative {
++                edits.push((creative_sync_slot(i), stack.clone()));
++            }
++            *last = stack;
++        }
++    }
++    edits
++}
++
+ /// InventoryMenu's slot for entry `i` of `creative_sync_stacks`: the hotbar is 36..=44, the
+ /// main inventory 9..=35, the off hand 45 and the armour 5..=8 (head first).
+ fn creative_sync_slot(i: usize) -> i16 {
+@@ -8403,6 +8585,12 @@ type DryUse = (DryChanges, Vec<DrySound>);
  /// Where `BlockItem.place` on the dry level placed, and the blocks it set.
  type DryPlace = (horizon_core::position::BlockPos, DryChanges);
  
@@ -7321,7 +7409,7 @@ index c996b59..f99e5bf 100644
  /// The blocks a guest's hand flips that its use predicts (and hears at once): a wooden or
  /// copper door, trapdoor or fence gate, a lever or a button. An iron door or trapdoor has
  /// no hand use.
-@@ -8867,13 +9024,32 @@ fn stand_in_mob(kind: &str) -> Option<&'static str> {
+@@ -8867,13 +9055,32 @@ fn stand_in_mob(kind: &str) -> Option<&'static str> {
  #[cfg(test)]
  mod tests {
      use super::{
@@ -7357,7 +7445,47 @@ index c996b59..f99e5bf 100644
      #[test]
      fn mob_interpolation_without_a_handler_leaves_no_result() {
          let mut out = MobInterpolationInput {
-@@ -9413,6 +9589,26 @@ mod tests {
+@@ -9358,6 +9565,39 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn a_survival_click_is_not_sent_as_a_creative_edit_over_a_slot_the_server_filled() {
++        let stack = |item: &str| Some(horizon_client::items::ItemStack::new(item, 1));
++        let none = || vec![None; super::CREATIVE_SYNCED];
++        // Survival: the server gives a honey bottle to hotbar slot 1 (SetSlot 37).
++        let mut synced = none();
++        let mut inventory = none();
++        inventory[1] = stack("minecraft:honey_bottle");
++        super::mark_synced(&mut synced, &none(), inventory.clone());
++        // A click puts it in the crafting grid. The server applies the click itself and, as
++        // it agrees with the prediction, sends nothing back for slot 37.
++        inventory[1] = None;
++        assert!(super::creative_slot_edits(false, inventory.clone(), &mut synced).is_empty());
++        // `gamemode creative`, then `give` puts a wrench in hotbar slot 1 on the server while
++        // its SetSlot is still on the way: the first creative tick must not empty slot 37.
++        assert!(
++            super::creative_slot_edits(true, inventory.clone(), &mut synced).is_empty(),
++            "an empty slot 37 sent now would delete the server's wrench"
++        );
++        // The SetSlot arrives: the wrench counts as synced and nothing goes out.
++        let before = inventory.clone();
++        inventory[1] = stack("create:wrench");
++        super::mark_synced(&mut synced, &before, inventory.clone());
++        assert!(super::creative_slot_edits(true, inventory.clone(), &mut synced).is_empty());
++        // A creative edit still goes out, once.
++        inventory[2] = stack("minecraft:stick");
++        assert_eq!(
++            super::creative_slot_edits(true, inventory.clone(), &mut synced),
++            vec![(38_i16, stack("minecraft:stick"))]
++        );
++        assert!(super::creative_slot_edits(true, inventory, &mut synced).is_empty());
++    }
++
+     #[test]
+     fn generic_menu_rows_round_up_and_names_round_trip() {
+         assert_eq!(generic_menu_rows(0), 0);
+@@ -9413,6 +9653,26 @@ mod tests {
          assert_eq!(Game::menu_slot("inventory", 46), None);
      }
  

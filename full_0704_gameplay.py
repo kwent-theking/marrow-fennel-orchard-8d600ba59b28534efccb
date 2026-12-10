@@ -640,8 +640,18 @@ def dedicated(args, fixture, require_runner, profile):
                             nearby('blade')
                             results.check('server_authoritative_converted_mod_recipe', lambda: converted_recipe(
                                 ctl, wait, args.home, args.evidence, console=console))
-                            results.check('guest_authoritative_aeronautics_stock_blade', lambda: aeronautics_blade(
-                                ctl, wait, (x + 8, 183, z), console=console, probe=probe))
+                            def blade_scene():
+                                blade = (x + 8, 183, z)
+                                try:
+                                    return aeronautics_blade(ctl, wait, blade, console=console, probe=probe)
+                                finally:
+                                    # A failed blade scene must not leave its motor, shaft or blade
+                                    # standing between the next scene's boss and the guest.
+                                    bx, by, bz = blade
+                                    console.reply(*(f'setblock {bx + dx} {by} {bz} minecraft:air' for dx in (-2, -1, 0)),
+                                                  f'clear {GUEST}')
+
+                            results.check('guest_authoritative_aeronautics_stock_blade', blade_scene)
 
                             def encounter():
                                 nearby('frostmaw')
