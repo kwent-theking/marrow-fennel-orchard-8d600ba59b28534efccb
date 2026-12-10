@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tomllib
 
+import native_aero_gameplay as native_aero
 import native_generic_gameplay as generic_mobs
 import native_mowzie_gameplay as mowzie
 import native_press_gameplay as press
@@ -418,7 +419,7 @@ def environment(home):
     env = dict(os.environ, HORIZON_HOME=str(home), HORIZON_NO_AUDIO='1',
                HORIZON_NO_DISCORD='1', HORIZON_LAUNCHER_NO_SELF_UPDATE='1',
                HORIZON_TELEMETRY_URL='off', HORIZON_GECKO_TRACE='1',
-               HORIZON_BOSS_ANIMATIONS_TRACE='1', RUST_LOG='info')
+               HORIZON_BOSS_ANIMATIONS_TRACE='1', RUST_LOG='info', HORIZON_NATIVE_FLIGHT='1')
     for name in ('HORIZON_LAUNCHER_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR'):
         scratch = home / name.lower()
         scratch.mkdir(mode=0o700)
@@ -513,6 +514,7 @@ def integrated(ctl, wait, home, evidence, log, profile, results):
         ctl, wait, (70.5, mowzie.Y, 0.5), evidence, log))
     results.check('native_generic_mobs', lambda: generic_mobs.scene(
         ctl, wait, evidence, (100, mowzie.Y, 0)))
+    native_aero.scene(ctl, wait, (160, 187, 0), evidence, check=results.check)
 
 
 def game_process(args, fixture, home, profile):
@@ -679,6 +681,8 @@ def dedicated(args, fixture, require_runner, profile):
                                 console=console))
                             results.check('server_authoritative_native_generic_mobs', lambda: generic_mobs.scene(
                                 ctl, wait, args.evidence, (x + 60, mowzie.Y, z), console=console))
+                            native_aero.scene(ctl, wait, (x + 120, 187, z), args.evidence,
+                                              console=console, check=results.check)
                     finally:
                         fixture.stop_process(guest)
         finally:
