@@ -64,8 +64,9 @@ jobs:
           restore-keys: |
             linux-${{ runner.arch }}-rust-${{ env.RUSTC_PIN }}-create-deps-
       # A candidate that changes only scenario scripts reuses the compiled target of the exact same
-      # inputs. The key has no fallback: any change to the base, patch, lock, toolchain, profile env or
-      # runner image is a miss and a full build. Every test still runs on a hit.
+      # inputs. Any change to the base, patch, lock, toolchain, profile env or runner image misses the
+      # exact key and falls back to the newest earlier target: every source is then touched to now, so
+      # workspace crates rebuild and only registry dependencies are reused. Every test still runs.
       - name: Compute the exact Rust build key and pin source mtimes
         id: rust_key
         working-directory: horizon
@@ -83,6 +84,16 @@ jobs:
         with:
           path: horizon/target
           key: ${{ steps.rust_key.outputs.key }}
+          restore-keys: |
+            target-0704-v2-
+      - name: Make cargo rebuild workspace crates after a fallback target restore
+        if: ${{ steps.rust_target.outputs.cache-hit != 'true' && steps.rust_target.outputs.cache-matched-key != '' }}
+        working-directory: horizon
+        run: |
+          set -euo pipefail
+          # Pinned mtimes would let cargo trust workspace outputs built from another patch.
+          { git ls-files -z; git ls-files -z --others --exclude-standard; } | xargs -0 -r touch -h
+          echo "Fallback target restore from ${{ steps.rust_target.outputs.cache-matched-key }}"
       - name: Test the Horizon client and build the four fixture executables
         working-directory: horizon
         run: |
