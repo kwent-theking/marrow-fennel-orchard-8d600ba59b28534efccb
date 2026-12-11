@@ -1,0 +1,86 @@
+name: Vesper launcher (Windows)
+on:
+  push:
+    branches: ['ci/vesper-launcher']
+permissions:
+  contents: read
+env:
+  HORIZON_BASE_SHA: dadcba5bd1b839a942b01b864ef157eb5c7070ca
+  VESPER_PATCH_SHA256: 72b99c890646d73c2f9f70efa1b1c6e522d5ca783d01a1f61df76014b70f4ad5
+  VESPER_PATCH_FILE: vesper-launcher.patch
+  RUSTC_PIN: '1.100.1'
+  FONTTOOLS_PIN: '4.69.1'
+  CARGO_TERM_COLOR: never
+jobs:
+  windows-launcher:
+    if: ${{ github.repository == 'kwent-theking/marrow-fennel-orchard-8d600ba59b28534efccb' }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: kwent-theking/horizon
+          ref: dadcba5bd1b839a942b01b864ef157eb5c7070ca
+          path: horizon
+          persist-credentials: false
+      - name: Verify and apply the launcher patch
+        working-directory: horizon
+        shell: bash
+        run: |
+          set -euo pipefail
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          test "$(git rev-parse HEAD)" = "$HORIZON_BASE_SHA"
+          patch="$temp/$VESPER_PATCH_FILE"
+          git -C .. cat-file blob "HEAD:$VESPER_PATCH_FILE" >"$patch"
+          printf '%s  %s\n' "$VESPER_PATCH_SHA256" "$patch" | sha256sum --check --status
+          git apply --check "$patch"
+          git apply "$patch"
+      - name: Fetch, verify and bake the Ysabeau fonts (SIL OFL 1.1)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check --quiet "fonttools==$FONTTOOLS_PIN"
+          python -I vesper_fonts.py horizon/launcher/assets/fonts
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: ${{ env.RUSTC_PIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: horizon/launcher -> target
+          shared-key: vesper-launcher-windows
+          cache-on-failure: true
+      - name: Build the launcher (release)
+        working-directory: horizon/launcher
+        shell: bash
+        run: cargo build --locked --release
+      - name: Stage the launcher
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'vesper-launcher-windows'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          $exe = Resolve-Path -LiteralPath 'horizon/launcher/target/release/horizon-launcher.exe'
+          $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($exe.Path))
+          try {
+            if ($reader.ReadUInt16() -ne 0x5a4d) { throw 'horizon-launcher.exe is missing a DOS header' }
+            $reader.BaseStream.Position = 0x3c
+            $offset = $reader.ReadUInt32()
+            $reader.BaseStream.Position = $offset
+            if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) {
+              throw 'horizon-launcher.exe is not a Windows x64 PE executable'
+            }
+          } finally {
+            $reader.Dispose()
+          }
+          Copy-Item -LiteralPath $exe.Path -Destination $stage
+          Copy-Item -LiteralPath 'horizon/launcher/assets/fonts/OFL-Ysabeau.txt' -Destination $stage
+          Get-ChildItem -LiteralPath $stage | ForEach-Object { "$($_.Name) $($_.Length)" }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vesper-launcher-windows
+          path: ${{ runner.temp }}/vesper-launcher-windows/*
+          retention-days: 3
+          if-no-files-found: error
