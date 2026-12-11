@@ -1,0 +1,123 @@
+name: Horizon launcher account modes
+on:
+  push:
+    branches: [ci/horizon-launcher-account-modes]
+permissions:
+  contents: read
+jobs:
+  windows-launcher:
+    if: github.repository == 'kwent-theking/marrow-fennel-orchard-8d600ba59b28534efccb'
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      HORIZON_BASE: dadcba5bd1b839a942b01b864ef157eb5c7070ca
+      HORIZON_PATCH_SHA256: fe5f8030cb41d79618524485fc12075a1c77d591debaf3e8d8b870f3c7b8e9e5
+      RUSTFLAGS: '-C target-feature=+crt-static'
+      CARGO_BUILD_JOBS: '2'
+      HORIZON_LAUNCHER_NO_SELF_UPDATE: '1'
+      HORIZON_NO_AUDIO: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: kwent-theking/horizon
+          ref: dadcba5bd1b839a942b01b864ef157eb5c7070ca
+          path: horizon
+          persist-credentials: false
+      - name: Verify and apply the scoped launcher source patch
+        working-directory: horizon
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$HORIZON_BASE"
+          printf '%s  %s\n' "$HORIZON_PATCH_SHA256" '../horizon-launcher-account-modes.patch' | sha256sum --check --status
+          git apply --check ../horizon-launcher-account-modes.patch
+          git apply ../horizon-launcher-account-modes.patch
+          git diff --check
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.100.1
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: windows-launcher-deps-1.100.1-${{ hashFiles('horizon/launcher/Cargo.lock') }}
+      - name: Test and build the Windows launcher
+        working-directory: horizon/launcher
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/launcher-plain"
+          mkdir -p "$evidence"
+          cargo test --release --locked --lib --bin horizon-launcher --test owner_gate >"$evidence/launcher-tests.log" 2>&1
+          grep '^test result: ok' "$evidence/launcher-tests.log"
+          cargo build --release --locked --bin horizon-launcher >"$evidence/launcher-build.log" 2>&1
+          python ../tools/check_imports.py target/release/horizon-launcher.exe
+      - name: Package the verified Windows x64 executable
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Resolve-Path -LiteralPath 'horizon/launcher/target/release/horizon-launcher.exe'
+          $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($exe.Path))
+          try {
+            if ($reader.ReadUInt16() -ne 0x5a4d) { throw 'Missing MZ signature' }
+            $reader.BaseStream.Position = 60
+            $reader.BaseStream.Position = $reader.ReadUInt32()
+            if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) { throw 'Expected a Windows x64 executable' }
+          } finally {
+            $reader.Dispose()
+          }
+          $zip = Join-Path $env:RUNNER_TEMP 'launcher-plain/horizon-launcher-windows-x64.zip'
+          Compress-Archive -LiteralPath $exe.Path -DestinationPath $zip
+      - name: Encrypt the launcher artifact and logs
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $plain = Join-Path $env:RUNNER_TEMP 'launcher-plain'
+          if (-not (Test-Path -LiteralPath $plain)) { exit 0 }
+          $sealed = Join-Path $env:RUNNER_TEMP 'launcher-sealed'
+          [IO.Directory]::CreateDirectory($sealed) | Out-Null
+          $cert = Join-Path $env:RUNNER_TEMP 'launcher-recipient.pem'
+          @'
+          -----BEGIN CERTIFICATE-----
+          MIIEFzCCAn+gAwIBAgIUWkAYY06KJXkGzbncuY1Khsb1BrgwDQYJKoZIhvcNAQEL
+          BQAwGzEZMBcGA1UEAwwQaG9yaXpvbi1zdGFuZC1jaTAeFw0yNjExMjYyMzQ4MjZa
+          Fw0yNzAxMjUyMzQ4MjZaMBsxGTAXBgNVBAMMEGhvcml6b24tc3RhbmQtY2kwggGi
+          MA0GCSqGSIb3DQEBAQUAA4IBjwAwggGKAoIBgQC22uLyM+PVeHXkQXlQlnnMQKSj
+          5sPAJD6PSOjcx0ETPYwLl+hDUKYQ6vl3PQInKi4usZFs0SKXQq67i4uC2TZ+VP2u
+          NsFUe5B2894HA5EcGVts/XvFNblMniQuWgsf+dohjcdzDU6EiVfk4NONlH1dG73V
+          swmkRXrwNMvq/LaQdQT26bj0hWuBNGEmA8UdhVmZnz4vu9jA/T5+n5gmfpEfby2U
+          2zeGpBXL3XSsAxNJMN7oQZvflLyLJGhx/Lna5aVEoP2rrSg4eMZ4AJkRiBMTqsYo
+          E3DgHIKDGCHgeGojdC2qnTswQtpjvLItOm0u3dYmsrq4hmvmixktKIPzvl4eQGTy
+          MWgrzNY/PrdP0VKiHZ2sH2kraaymf9h5qVjGeDGbES7TH7bU2k4ulhQUQrJIaJup
+          VgA0lsmNDuJKeNzkYnkpYgvYGBurI1SbYCnelrrptowrfPcKq0dpJVh4J2dI82Ge
+          Vb0DK9BxtjJgz7axbh9Tom7dCWLhL3cnOsQEQGMCAwEAAaNTMFEwHQYDVR0OBBYE
+          FLYlLEl/aBSmAf1mUzotY2bKwYMpMB8GA1UdIwQYMBaAFLYlLEl/aBSmAf1mUzot
+          Y2bKwYMpMA8GA1UdEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggGBAHZYlUI3
+          Z1KFuy+cVl/C+gh8jsJcsmuc+pqh2RAyRMqKAnzQcH5AInMFnP15yegMvp/YOFZz
+          MDDWxARBm/z3PE1CJJwuop5pXfckbxLAAfEtXYDzQnGM8fhEDuxlFxEIqKlo4xwR
+          fFsPqWYT5PsbCx0gL6YVAI6pXQdTwqG+tIXGImY3l1jXJsaT+S2CUrm9liO+1HKd
+          n42SJjUgZJHgOZ5UJno7pGOZdG3FbMEckPE9O6XQgPYu0uiVcNIAxeo5kwyIlreQ
+          tuLY4BbGSZ5kxGCKx28JapjK/C0+ZcTAkgmuRdT/+H7jeuI3//UdhYuMcVMGkcRF
+          Ws/TixwCb3200lwDbesC4kIdydpakZGfHC3rhHdRMaQXMYAXIEPPqf1p0r7lDpv5
+          cISlAgXvbTufb4tjQFYVV1fzKuL2X+ny0H3I0FMrUkstxtiGlxwqJmR2dRGWSexk
+          hoJ9zwBTc3ofi7p8Nzsdz18L+OF9Cq8L0bU780Y6DC6v2mTDjokc1UykOg==
+          -----END CERTIFICATE-----
+          '@ | Set-Content -LiteralPath $cert -Encoding ascii
+          $command = Get-Command openssl.exe -ErrorAction SilentlyContinue
+          $openssl = if ($command) { $command.Source } else { Join-Path $env:ProgramFiles 'Git/usr/bin/openssl.exe' }
+          foreach ($file in Get-ChildItem -LiteralPath $plain -File) {
+            & $openssl cms -encrypt -aes-256-gcm -binary -in $file.FullName -outform DER -out (Join-Path $sealed ($file.Name + '.der')) $cert
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: horizon-launcher-account-modes-encrypted
+          path: ${{ runner.temp }}/launcher-sealed/*.der
+          retention-days: 7
+          if-no-files-found: ignore

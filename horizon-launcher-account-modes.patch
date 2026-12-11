@@ -1,0 +1,2272 @@
+diff --git a/crates/horizon-mods/src/content.rs b/crates/horizon-mods/src/content.rs
+index fcef41a..00e5021 100644
+--- a/crates/horizon-mods/src/content.rs
++++ b/crates/horizon-mods/src/content.rs
+@@ -92,6 +92,8 @@ struct BlockFile {
+     template: String,
+     #[serde(default)]
+     properties: BlockProperties,
++    #[serde(default)]
++    states: Vec<String>,
+     #[serde(default = "yes")]
+     item: bool,
+ }
+@@ -108,6 +110,9 @@ pub struct Block {
+     /// The vanilla block it copies, `minecraft:<path>`.
+     pub template: String,
+     pub properties: BlockProperties,
++    /// Exact state properties in registry order, with the default first.
++    /// An empty list keeps all the template's states.
++    pub states: Vec<String>,
+     /// Also add a block item with the same id.
+     pub item: bool,
+ }
+@@ -359,6 +364,7 @@ impl Content {
+                 id: block,
+                 template: file.template,
+                 properties: file.properties,
++                states: file.states,
+                 item: file.item,
+             });
+         }
+@@ -419,6 +425,7 @@ fn check_block(file: &BlockFile) -> Result<(), String> {
+             file.template
+         ));
+     }
++    check_block_states(&file.states)?;
+     let p = &file.properties;
+     let finite = |v: Option<f32>| v.is_none_or(f32::is_finite);
+     if !finite(p.hardness) || !finite(p.explosion_resistance) || !finite(p.friction) {
+@@ -445,6 +452,42 @@ fn check_block(file: &BlockFile) -> Result<(), String> {
+     Ok(())
+ }
+ 
++fn check_block_states(states: &[String]) -> Result<(), String> {
++    if states.len() > 256 {
++        return Err("a block can declare at most 256 exact states".into());
++    }
++    let valid = |word: &str| {
++        !word.is_empty()
++            && word.len() <= 64
++            && word
++                .bytes()
++                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
++    };
++    let mut state_keys = BTreeSet::new();
++    let mut distinct = BTreeSet::new();
++    for (index, state) in states.iter().enumerate() {
++        let mut properties = BTreeMap::new();
++        for pair in state.split(',') {
++            let Some((key, value)) = pair.split_once('=') else {
++                return Err("an exact state contains comma-separated key=value pairs".into());
++            };
++            if !valid(key) || !valid(value) || properties.insert(key, value).is_some() {
++                return Err("an exact state must have distinct, valid property keys and values".into());
++            }
++        }
++        let keys: BTreeSet<_> = properties.keys().copied().collect();
++        if index == 0 {
++            state_keys = keys;
++        } else if keys != state_keys {
++            return Err("every exact state must use the same property keys".into());
++        }
++        if !distinct.insert(properties) {
++            return Err("duplicate exact block state".into());
++        }
++    }
++    Ok(())
++}
++
+ fn open_zip(path: &Path) -> Result<zip::ZipArchive<std::fs::File>, String> {
+     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+     zip::ZipArchive::new(file).map_err(|e| e.to_string())
+@@ -531,6 +574,7 @@ capabilities = ["registries"]
+                     sounds: Some("minecraft:amethyst_block".into()),
+                     ..BlockProperties::default()
+                 },
++                states: Vec::new(),
+                 item: true,
+             }]
+         );
+@@ -539,6 +583,24 @@ capabilities = ["registries"]
+         assert!(content.items[0].components.is_empty());
+     }
+ 
++    #[test]
++    fn exact_states_preserve_default_order_and_reject_duplicate_assignments() {
++        let accepted = [
++            "facing=north,reversed=false",
++            "facing=up,reversed=true",
++        ]
++        .map(str::to_owned);
++        check_block_states(&accepted).unwrap();
++        for bad in [
++            "reversed=false,facing=north",
++            "facing=up",
++            "facing=up,reversed=true,reversed=false",
++            "facing=,reversed=true",
++        ] {
++            assert!(check_block_states(&[accepted[0].clone(), bad.into()]).is_err(), "{bad}");
++        }
++    }
++
+     #[test]
+     fn items_patch_their_template_components() {
+         let sword = br#"{"template": "minecraft:iron_sword", "components": {
+diff --git a/crates/horizon-port-pack/src/carry.rs b/crates/horizon-port-pack/src/carry.rs
+index 9e7b04f..afcf5f2 100644
+--- a/crates/horizon-port-pack/src/carry.rs
++++ b/crates/horizon-port-pack/src/carry.rs
+@@ -75,6 +75,7 @@ pub struct Pack<'a> {
+ const TEMPLATES: &[(&str, &str)] = &[
+     ("", "minecraft:stone"),
+     ("axis", "minecraft:oak_log"),
++    ("axis,waterlogged", "minecraft:iron_chain"),
+     ("type,waterlogged", "minecraft:oak_slab"),
+     ("facing,half,shape,waterlogged", "minecraft:oak_stairs"),
+     ("facing,half,hinge,open,powered", "minecraft:oak_door"),
+@@ -88,14 +89,48 @@ const TEMPLATES: &[(&str, &str)] = &[
+         "east,north,south,up,waterlogged,west",
+         "minecraft:cobblestone_wall",
+     ),
++    (
++        "down,east,north,south,up,west",
++        "minecraft:mushroom_stem",
++    ),
+     ("facing,in_wall,open,powered", "minecraft:oak_fence_gate"),
+     ("face,facing,powered", "minecraft:oak_button"),
+     ("powered", "minecraft:oak_pressure_plate"),
+     ("facing", "minecraft:carved_pumpkin"),
+     ("facing,lit", "minecraft:furnace"),
++    ("facing,open", "minecraft:barrel"),
++    ("facing,powered", "minecraft:observer"),
++    ("facing,waterlogged", "minecraft:amethyst_cluster"),
++    ("facing,flower_amount", "minecraft:pink_petals"),
++    ("facing,has_book,powered", "minecraft:lectern"),
++    ("facing,type,waterlogged", "minecraft:chest"),
++    ("attachment,facing,powered", "minecraft:bell"),
++    ("extended,facing", "minecraft:piston"),
++    ("enabled,facing", "minecraft:hopper"),
++    ("facing,mode,powered", "minecraft:comparator"),
++    ("delay,facing,locked,powered", "minecraft:repeater"),
++    ("facing,lit,signal_fire,waterlogged", "minecraft:campfire"),
++    ("facing,occupied,part", "minecraft:white_bed"),
+     ("lit", "minecraft:redstone_lamp"),
+-    ("waterlogged", "minecraft:chain"),
++    ("waterlogged", "minecraft:copper_grate"),
++    ("hanging,waterlogged", "minecraft:lantern"),
++    ("bottom,distance,waterlogged", "minecraft:scaffolding"),
++    ("snowy", "minecraft:podzol"),
++    ("moisture", "minecraft:farmland"),
++    ("bites", "minecraft:cake"),
++    ("charges", "minecraft:respawn_anchor"),
++    ("candles,lit,waterlogged", "minecraft:candle"),
++    ("shape,waterlogged", "minecraft:rail"),
+     ("age", "minecraft:wheat"),
++    ("age,berries", "minecraft:cave_vines"),
++    (
++        "power,sculk_sensor_phase,waterlogged",
++        "minecraft:sculk_sensor",
++    ),
++    (
++        "has_bottle_0,has_bottle_1,has_bottle_2",
++        "minecraft:brewing_stand",
++    ),
+     ("distance,persistent,waterlogged", "minecraft:oak_leaves"),
+     ("stage", "minecraft:oak_sapling"),
+ ];
+@@ -152,6 +187,51 @@ fn carried_block_template(id: &str, name: &str, blockstate: &Value) -> Option<&'
+     block_template(name, blockstate)
+ }
+ 
++const STOCK_PROPELLER: &str = "andesite_propeller";
++
++fn stock_propeller_states(blockstate: &Value) -> Option<Vec<String>> {
++    let variants = blockstate.get("variants")?.as_object()?;
++    let mut states = Vec::new();
++    // North with unreversed blades is the native default.
++    for facing in ["north", "down", "east", "south", "up", "west"] {
++        for reversed in [false, true] {
++            let key = format!("facing={facing},reversed={reversed}");
++            if !variants.contains_key(&key) {
++                return None;
++            }
++            states.push(key);
++        }
++    }
++    (variants.len() == states.len()).then_some(states)
++}
++
++/// Create drive blocks no vanilla template fits: the creative motor faces all six ways (a
++/// carved pumpkin has no `up`/`down`); the clutch is an `axis` shaft with `powered`. Default first.
++const CREATE_EXACT: &[(&str, &[&str])] = &[
++    (
++        "creative_motor",
++        &["facing=north", "facing=down", "facing=east", "facing=south", "facing=up", "facing=west"],
++    ),
++    (
++        "clutch",
++        &[
++            "axis=y,powered=false",
++            "axis=y,powered=true",
++            "axis=x,powered=false",
++            "axis=x,powered=true",
++            "axis=z,powered=false",
++            "axis=z,powered=true",
++        ],
++    ),
++];
++
++/// `states` when the blockstate's variants are exactly those keys.
++fn exact_states(blockstate: &Value, states: &[&str]) -> Option<Vec<String>> {
++    let variants = blockstate.get("variants")?.as_object()?;
++    (variants.len() == states.len() && states.iter().all(|s| variants.contains_key(*s)))
++        .then(|| states.iter().map(|s| (*s).to_owned()).collect())
++}
++
+ /// The values a blockstate file tests a property for.
+ fn values(blockstate: &Value, property: &str) -> BTreeSet<String> {
+     let mut out = BTreeSet::new();
+@@ -307,6 +387,25 @@ pub fn renamed_ids(v: &mut Value) -> bool {
+     }
+ }
+ 
++/// Strips a bare placeholder `parent` (neither `:` nor `/`, e.g. Blockbench
++/// self-parents like `"Icysweetness"` or `"houndtrap"`) from model JSONs that
++/// already define `elements`, preventing 26.3 from looking up `minecraft:<name>`.
++fn strip_bare_model_parent(model: &mut Value) -> bool {
++    let Some(obj) = model.as_object_mut() else {
++        return false;
++    };
++    let has_elements = obj.get("elements").is_some_and(Value::is_array);
++    let bare_parent = obj
++        .get("parent")
++        .and_then(Value::as_str)
++        .is_some_and(|p| !p.is_empty() && !p.contains(':') && !p.contains('/'));
++    if has_elements && bare_parent {
++        obj.remove("parent");
++        return true;
++    }
++    false
++}
++
+ /// A 1.21.1 advancement in 26.3's shape, in place: an `enter_block`
+ /// criterion names its block as `blocks`, which 26.3 reads as a block list.
+ /// 26.3 skips the old `block` field, so the criterion matched any block the
+@@ -920,12 +1019,22 @@ pub fn carry(
+                 if let Ok(v) = serde_json::from_slice(&bytes) {
+                     blockstates.insert(b.to_owned(), v);
+                 }
+-            } else if let Some(m) = rel
+-                .strip_prefix("models/item/")
+-                .and_then(|m| m.strip_suffix(".json"))
+-                .filter(|_| own)
++            } else if rel.starts_with("models/")
++                && name.starts_with("assets/")
++                && name.ends_with(".json")
+             {
+-                item_models.insert(m.to_owned());
++                if let Some(m) = rel
++                    .strip_prefix("models/item/")
++                    .and_then(|m| m.strip_suffix(".json"))
++                    .filter(|_| own)
++                {
++                    item_models.insert(m.to_owned());
++                }
++                if let Ok(mut model) = serde_json::from_slice::<Value>(&bytes)
++                    && strip_bare_model_parent(&mut model)
++                {
++                    bytes = serde_json::to_vec_pretty(&model).unwrap_or(bytes);
++                }
+             }
+         }
+         write(&dest, &bytes)?;
+@@ -986,14 +1095,43 @@ pub fn carry(
+         let text = serde_json::to_vec_pretty(v).unwrap_or_default();
+         write(&decl.join(format!("{kind}/{name}.json")), &text)
+     };
++    if id == "aeronautics"
++        && let Some(states) = blockstates.get(STOCK_PROPELLER).and_then(stock_propeller_states)
++    {
++        let template = "minecraft:stone";
++        write_decl("block", STOCK_PROPELLER, &json!({"template": template, "states": states}))?;
++        report.blocks.insert(STOCK_PROPELLER.to_owned(), template.to_owned());
++    }
++    if id == "create" {
++        for &(name, wanted) in CREATE_EXACT {
++            if let Some(states) = blockstates.get(name).and_then(|b| exact_states(b, wanted)) {
++                let template = "minecraft:stone";
++                write_decl("block", name, &json!({"template": template, "states": states}))?;
++                report.blocks.insert(name.to_owned(), template.to_owned());
++            }
++        }
++    }
+     if let Some(facts) = facts {
+         report.oracle = true;
+         let prefix = format!("{id}:");
+         let mut declared = BTreeSet::new();
++        if report.blocks.contains_key(STOCK_PROPELLER) {
++            declared.insert(format!("{prefix}{STOCK_PROPELLER}"));
++        }
++        if id == "create" {
++            for &(name, _) in CREATE_EXACT {
++                if report.blocks.contains_key(name) {
++                    declared.insert(format!("{prefix}{name}"));
++                }
++            }
++        }
+         for (full, block) in facts.blocks.range(prefix.clone()..) {
+             let Some(b) = full.strip_prefix(&prefix) else {
+                 break;
+             };
++            if report.blocks.contains_key(b) {
++                continue;
++            }
+             let Some(choice) = facts.template(full, allowed) else {
+                 let props: Vec<&str> = block.properties.keys().map(String::as_str).collect();
+                 let why = format!(
+@@ -1104,6 +1242,9 @@ pub fn carry(
+         }
+     } else {
+         for (b, state) in &blockstates {
++            if report.blocks.contains_key(b) {
++                continue;
++            }
+             match carried_block_template(id, b, state) {
+                 Some(t) => {
+                     write_decl("block", b, &json!({"template": t}))?;
+@@ -1485,6 +1626,22 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn stock_propeller_carries_all_twelve_states_with_an_unreversed_default() {
++        let mut variants = serde_json::Map::new();
++        for facing in ["down", "east", "north", "south", "up", "west"] {
++            for reversed in [false, true] {
++                variants.insert(format!("facing={facing},reversed={reversed}"), json!({}));
++            }
++        }
++        let states = stock_propeller_states(&json!({"variants": variants})).unwrap();
++        assert_eq!(states.len(), 12);
++        assert_eq!(states[0], "facing=north,reversed=false");
++        assert!(states.contains(&"facing=up,reversed=true".to_owned()));
++        variants.remove("facing=down,reversed=true");
++        assert!(stock_propeller_states(&json!({"variants": variants})).is_none());
++    }
++
+     #[test]
+     fn templates_from_blockstate_properties() {
+         let door =
+@@ -1836,4 +1993,99 @@ mod tests {
+         assert!(!dir.join("evil.json").exists());
+         fs::remove_dir_all(&dir).unwrap();
+     }
++
++    #[test]
++    fn create_motor_and_clutch_keep_their_exact_states() {
++        use std::io::Write;
++        let dir =
++            std::env::temp_dir().join(format!("horizon-port-pack-create-{}", std::process::id()));
++        let _ = fs::remove_dir_all(&dir);
++        fs::create_dir_all(&dir).unwrap();
++        let jar = dir.join("create-6.0.10.jar");
++        let mut zip = zip::ZipWriter::new(fs::File::create(&jar).unwrap());
++        let variants = |keys: &[&str]| {
++            let map: serde_json::Map<String, Value> = keys
++                .iter()
++                .map(|k| ((*k).to_owned(), json!({"model": "create:block/x"})))
++                .collect();
++            json!({"variants": map}).to_string()
++        };
++        let motor = variants(CREATE_EXACT[0].1);
++        let clutch = variants(CREATE_EXACT[1].1);
++        let files: [(&str, &str); 3] = [
++            (
++                "META-INF/neoforge.mods.toml",
++                "license = \"MIT\"\n[[mods]]\nmodId = \"create\"\nversion = \"6.0.10\"\n",
++            ),
++            ("assets/create/blockstates/creative_motor.json", motor.as_str()),
++            ("assets/create/blockstates/clutch.json", clutch.as_str()),
++        ];
++        for (name, text) in files {
++            zip.start_file(name, zip::write::SimpleFileOptions::default())
++                .unwrap();
++            zip.write_all(text.as_bytes()).unwrap();
++        }
++        zip.finish().unwrap();
++        let info = crate::jar::read(&jar).unwrap();
++        let out = dir.join("work/mods/create");
++        let pack = Pack {
++            loaded: &|_| true,
++            mods: &|_| false,
++        };
++        let report = carry(&jar, &info, &out, None, &|_| true, &pack, &BTreeMap::new()).unwrap();
++        assert_eq!(report.blocks["creative_motor"], "minecraft:stone");
++        assert_eq!(report.blocks["clutch"], "minecraft:stone");
++        let declared = |name: &str| -> Value {
++            let path = out.join(format!("carry/data/create/horizon/block/{name}.json"));
++            serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
++        };
++        let motor_states = declared("creative_motor")["states"].clone();
++        assert_eq!(motor_states.as_array().unwrap().len(), 6);
++        assert_eq!(motor_states[0], "facing=north");
++        assert!(motor_states.as_array().unwrap().contains(&json!("facing=up")));
++        let clutch_states = declared("clutch")["states"].clone();
++        assert_eq!(clutch_states.as_array().unwrap().len(), 6);
++        assert_eq!(clutch_states[0], "axis=y,powered=false");
++        assert!(clutch_states.as_array().unwrap().contains(&json!("axis=x,powered=true")));
++        // Anything but the exact variants keeps the old template route.
++        let horizontal = json!({"variants": {"facing=north": {}, "facing=east": {}}});
++        assert_eq!(exact_states(&horizontal, CREATE_EXACT[0].1), None);
++        fs::remove_dir_all(&dir).unwrap();
++    }
++
++    #[test]
++    fn extended_templates_cover_26_3_vanilla_schemas() {
++        let cases = [
++            ("pipe", json!({"variants": {"waterlogged=true": {}}}), "minecraft:copper_grate"),
++            ("small_bogey", json!({"variants": {"axis=x,waterlogged=false": {}}}), "minecraft:iron_chain"),
++            ("lantern", json!({"variants": {"hanging=true": {}}}), "minecraft:lantern"),
++            ("glowshroom", json!({"multipart": [{"when": {"down": "true", "up": "true", "north": "false", "south": "false", "east": "false", "west": "false"}}]}), "minecraft:mushroom_stem"),
++            ("meadow_grass", json!({"variants": {"snowy=false": {}}}), "minecraft:podzol"),
++            ("petals", json!({"variants": {"facing=north,flower_amount=2": {}}}), "minecraft:pink_petals"),
++            ("loam", json!({"variants": {"moisture=3": {}}}), "minecraft:farmland"),
++            ("chocolate_cake", json!({"variants": {"bites=1": {}}}), "minecraft:cake"),
++            ("peculiar_bell", json!({"variants": {"attachment=floor,facing=north,powered=false": {}}}), "minecraft:bell"),
++            ("lectern_controller", json!({"variants": {"facing=north,has_book=true,powered=false": {}}}), "minecraft:lectern"),
++            ("scaffold", json!({"variants": {"bottom=true": {}}}), "minecraft:scaffolding"),
++            ("glow_vine", json!({"variants": {"berries=true": {}}}), "minecraft:cave_vines"),
++        ];
++        for (name, state, expected) in cases {
++            assert_eq!(block_template(name, &state), Some(expected), "block {name}");
++        }
++    }
++
++    #[test]
++    fn strips_bare_blockbench_parent_when_elements_present() {
++        let mut bad = json!({"parent": "Icysweetness", "elements": [{"from": [0,0,0], "to": [16,16,16]}]});
++        assert!(strip_bare_model_parent(&mut bad));
++        assert!(bad.get("parent").is_none());
++
++        let mut namespaced = json!({"parent": "minecraft:block/cube_all", "elements": []});
++        assert!(!strip_bare_model_parent(&mut namespaced));
++        assert_eq!(namespaced["parent"], "minecraft:block/cube_all");
++
++        let mut no_elements = json!({"parent": "houndtrap"});
++        assert!(!strip_bare_model_parent(&mut no_elements));
++        assert_eq!(no_elements["parent"], "houndtrap");
++    }
+ }
+diff --git a/docs/microsoft-account.md b/docs/microsoft-account.md
+index 98bab44..a3143ec 100644
+--- a/docs/microsoft-account.md
++++ b/docs/microsoft-account.md
+@@ -1,16 +1,14 @@
+ # Microsoft account sign-in and online-mode play
+ 
+ Horizon signs players in with their Microsoft account in the launcher and joins online-mode
+-(authenticated) servers like vanilla 26.3 does. The launcher plays only with an account that owns
+-Minecraft: Java Edition ([the owner gate](#the-owner-gate)); offline names, LAN and offline-mode
+-servers play behind it. This note is the design, the status of each part and what Ludovic has to
+-register.
++(authenticated) servers like vanilla 26.3 does. The 0704 launcher also lets players select an
++offline name for a prepared native installation. Offline names support singleplayer, LAN and
++offline-mode servers. Microsoft sign-in still verifies ownership of Minecraft: Java Edition.
+ 
+ ## What Ludovic registers (needs his accounts)
+ 
+-Nothing below can be done by an agent: the app registrations belong to Ludovic. A build without
+-the client ID can't sign in, so its launcher can't start the game ("This build of the launcher has
+-no Microsoft sign-in"); release builds have it.
++The app registrations belong to Ludovic. Microsoft sign-in requires the configured client ID.
++The offline profile for a prepared native installation is available without that configuration.
+ 
+ 1. **Azure app registration** (https://portal.azure.com → Microsoft Entra ID → App registrations →
+    New registration):
+@@ -68,30 +66,22 @@ All requests use HTTPS and JSON except the two OAuth calls (form-encoded):
+ 
+ ## The owner gate
+ 
+-Decided 2026-10-27 (Ludovic, after a modder's suggestion): like other launchers, Horizon's
+-launcher starts the game only while an account in it owns Java Edition. Offline play stays
+-possible; the launcher just doesn't offer it on its own.
+-
+-- **Play needs an owner.** Every Play (Home, instances and packs, `horizon-launcher play`,
+-  `modpack play`, the MCP's `play`) asks `account::launch` first. It asks the Minecraft services
+-  again for each account, the selected one first, until one owns the game: the token renewal
+-  (below) if due, then entitlements and profile. Without an owner the game doesn't start and Play
+-  says "Sign in with a Microsoft account that owns Minecraft: Java Edition to play", with Sign in.
+-- **The window says it once.** A player without an owner (one who played offline until now) sees
+-  the gate's screen once when the launcher opens: why Horizon needs the account ("like other
+-  launchers"), that worlds, offline names and settings stay where they are, and Sign in, which shows
+-  the device code on the same screen. It comes back whenever Play is refused; Not now closes it,
+-  and Home keeps a Sign in row (`launcher/src/owner_page.rs`).
++- **Microsoft profile.** The launcher renews the selected account's token when needed, then
++  checks entitlements and profile. An authenticated server expects a valid Microsoft session.
++- **Offline profile.** Select an offline name in the account picker. A prepared native
++  installation starts with that name and has no Microsoft session. Names use 3–16 ASCII letters,
++  digits or underscores. Offline profiles can be added with `horizon-launcher account offline NAME`.
++- **Preparing an installation.** The first-launch screen offers Microsoft sign-in and the offline
++  account picker. An offline user can prepare from a supported local Minecraft installation.
++  The default launcher flow, Java launch and downloading protected Minecraft resources continue
++  to use the ownership check.
+ - **The answer lives with the tokens.** Each account's keychain item keeps the last answer
+   (`owns`), so no plain file can say yes. With no network (or a sign-in that can't be renewed) the
+   last answer stands: being offline never blocks a player who passed before, and the game starts
+   without a session, offline. An answer of "doesn't own" (or no profile) blocks at once.
+-- **Offline names play behind an owner.** They can be added and played only while an owning
+-  account is signed in. Signing the last one out keeps them, and they play again once one is back.
+-- **Who isn't affected:** the game binary itself (`horizon-client`, `horizon-ctl launch`, the
+-  harnesses, CI), the dedicated server and `horizon-server`, the website. There is no bypass flag:
+-  the launcher's tests use accounts in a memory store (`MemoryStore`, and `HORIZON_NO_KEYCHAIN`
+-  for the CLI and MCP tests, which then have no owner).
++- **Tests.** Launcher tests exercise the official flow with a memory credential store and check
++  that an offline launch omits the session file. The server still decides whether authentication
++  is required.
+ 
+ ## Downloading the game for an owner
+ 
+diff --git a/launcher/lang/de.json b/launcher/lang/de.json
+index c31dd48..0b12122 100644
+--- a/launcher/lang/de.json
++++ b/launcher/lang/de.json
+@@ -65,7 +65,6 @@
+   "Manage accounts": "Konten verwalten",
+   "Offline name": "Offline-Name",
+   "Offline name · plays": "Offline-Name · spielt",
+-  "A name, 3 to 16 letters": "Ein Name, 3 bis 16 Buchstaben",
+   "Play offline under another name, and switch from the top bar. Online servers don't take offline names.": "Spiele offline unter einem anderen Namen und wechsel über die obere Leiste. Online-Server akzeptieren keine Offline-Namen.",
+   "Add": "Hinzufügen",
+   "Skin…": "Skin…",
+@@ -160,11 +159,15 @@
+   "Prepared for Minecraft {version}, without its sounds: the game will be silent. Prepare again to copy them from your Minecraft install.": "Für Minecraft {version} ohne Sound vorbereitet: das Spiel bleibt stumm. Bereite es erneut vor, um die Sounds von deiner Minecraft-Installation zu kopieren.",
+   "This build of the launcher has no Microsoft sign-in (HORIZON_MSA_CLIENT_ID), so it can't start the game.": "Diese Version des Launchers hat keine Microsoft-Anmeldung (HORIZON_MSA_CLIENT_ID). Das Spiel kann daher nicht gestartet werden.",
+   "Sign in with a Microsoft account that owns Minecraft: Java Edition to play": "Melde dich mit einem Microsoft-Konto an, das Minecraft: Java Edition besitzt, um zu spielen",
+-  "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers. It also plays online servers with your name and skin.": "Horizon benötigt wie andere Launcher ein Microsoft-Konto, das Minecraft: Java Edition besitzt. Damit kannst du auch mit deinem Namen und Skin auf Online-Servern spielen.",
+   "Sign in": "Anmelden",
+   "Sign in with Microsoft": "Mit Microsoft anmelden",
+   "Not now": "Nicht jetzt",
+-  "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers.": "Horizon benötigt wie andere Launcher ein Microsoft-Konto, das Minecraft: Java Edition besitzt.",
++  "Choose how to play": "Wie möchtest du spielen?",
++  "A Microsoft account that owns Minecraft: Java Edition can join authenticated servers.": "Mit einem Microsoft-Konto, das Minecraft: Java Edition besitzt, kannst du Servern mit Anmeldung beitreten.",
++  "Use a nickname for singleplayer and servers running in offline mode.": "Verwende einen Spielernamen im Einzelspielermodus und auf Servern im Offline-Modus.",
++  "Use 3 to 16 Latin letters, digits or underscores.": "Verwende 3 bis 16 lateinische Buchstaben, Ziffern oder Unterstriche.",
++  "Nickname, 3 to 16 characters": "Spielername, 3 bis 16 Zeichen",
++  "Choose a Microsoft account to play a Java instance.": "Wähle ein Microsoft-Konto, um eine Java-Instanz zu spielen.",
+   "Your worlds, offline names and settings stay where they are.": "Deine Welten, Offline-Namen und Einstellungen bleiben erhalten.",
+   "Open {link} in your browser and enter this code:": "Öffne {link} in deinem Browser und gib diesen Code ein:",
+   "From my install": "Aus meiner Installation",
+diff --git a/launcher/lang/es.json b/launcher/lang/es.json
+index 4c350b3..4760b3a 100644
+--- a/launcher/lang/es.json
++++ b/launcher/lang/es.json
+@@ -65,7 +65,6 @@
+   "Manage accounts": "Gestionar cuentas",
+   "Offline name": "Nombre sin conexión",
+   "Offline name · plays": "Nombre sin conexión · jugando",
+-  "A name, 3 to 16 letters": "Un nombre, de 3 a 16 letras",
+   "Play offline under another name, and switch from the top bar. Online servers don't take offline names.": "Juega sin conexión con otro nombre y cámbialo desde la barra superior. Los servidores en línea no aceptan nombres sin conexión.",
+   "Add": "Añadir",
+   "Skin…": "Aspecto…",
+@@ -160,11 +159,15 @@
+   "Prepared for Minecraft {version}, without its sounds: the game will be silent. Prepare again to copy them from your Minecraft install.": "Preparado para Minecraft {version}, sin sonidos: el juego estará en silencio. Prepara de nuevo para copiarlos desde tu instalación de Minecraft.",
+   "This build of the launcher has no Microsoft sign-in (HORIZON_MSA_CLIENT_ID), so it can't start the game.": "Esta compilación del lanzador no tiene inicio de sesión con Microsoft (HORIZON_MSA_CLIENT_ID), por lo que no puede iniciar el juego.",
+   "Sign in with a Microsoft account that owns Minecraft: Java Edition to play": "Inicia sesión con una cuenta de Microsoft que posea Minecraft: Java Edition para jugar",
+-  "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers. It also plays online servers with your name and skin.": "Horizon necesita una cuenta de Microsoft que posea Minecraft: Java Edition, como otros lanzadores. También permite jugar en servidores en línea con tu nombre y aspecto.",
+   "Sign in": "Iniciar sesión",
+   "Sign in with Microsoft": "Iniciar sesión con Microsoft",
+   "Not now": "Ahora no",
+-  "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers.": "Horizon necesita una cuenta de Microsoft que posea Minecraft: Java Edition, como otros lanzadores.",
++  "Choose how to play": "Elige cómo jugar",
++  "A Microsoft account that owns Minecraft: Java Edition can join authenticated servers.": "Con una cuenta de Microsoft que tenga Minecraft: Java Edition puedes entrar a servidores con autenticación.",
++  "Use a nickname for singleplayer and servers running in offline mode.": "Usa un apodo para jugar en solitario y en servidores en modo sin conexión.",
++  "Use 3 to 16 Latin letters, digits or underscores.": "Usa de 3 a 16 letras latinas, números o guiones bajos.",
++  "Nickname, 3 to 16 characters": "Apodo, de 3 a 16 caracteres",
++  "Choose a Microsoft account to play a Java instance.": "Elige una cuenta de Microsoft para jugar en una instancia Java.",
+   "Your worlds, offline names and settings stay where they are.": "Tus mundos, nombres sin conexión y ajustes se mantienen en su lugar.",
+   "Open {link} in your browser and enter this code:": "Abre {link} en tu navegador e introduce este código:",
+   "From my install": "Desde mi instalación",
+diff --git a/launcher/lang/fr.json b/launcher/lang/fr.json
+index 9b69bd8..1f39eb2 100644
+--- a/launcher/lang/fr.json
++++ b/launcher/lang/fr.json
+@@ -65,7 +65,6 @@
+   "Manage accounts": "Gérer les comptes",
+   "Offline name": "Nom hors ligne",
+   "Offline name · plays": "Nom hors ligne · joue",
+-  "A name, 3 to 16 letters": "Un nom, de 3 à 16 lettres",
+   "Play offline under another name, and switch from the top bar. Online servers don't take offline names.": "Jouez hors ligne sous un autre nom, et changez depuis la barre du haut. Les serveurs en ligne n'acceptent pas les noms hors ligne.",
+   "Add": "Ajouter",
+   "Skin…": "Skin…",
+@@ -160,11 +159,15 @@
+   "Prepared for Minecraft {version}, without its sounds: the game will be silent. Prepare again to copy them from your Minecraft install.": "Préparé pour Minecraft {version}, sans ses sons : le jeu sera muet. Préparez à nouveau pour les copier depuis votre installation de Minecraft.",
+   "This build of the launcher has no Microsoft sign-in (HORIZON_MSA_CLIENT_ID), so it can't start the game.": "Cette version du launcher n'a pas de connexion Microsoft (HORIZON_MSA_CLIENT_ID) : elle ne peut pas lancer le jeu.",
+   "Sign in with a Microsoft account that owns Minecraft: Java Edition to play": "Connectez-vous avec un compte Microsoft qui possède Minecraft: Java Edition pour jouer",
+-  "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers. It also plays online servers with your name and skin.": "Horizon a besoin d'un compte Microsoft qui possède Minecraft: Java Edition, comme les autres launchers. Il permet aussi de jouer sur les serveurs en ligne avec votre nom et votre skin.",
+   "Sign in": "Se connecter",
+   "Sign in with Microsoft": "Se connecter avec Microsoft",
+   "Not now": "Pas maintenant",
+-  "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers.": "Horizon a besoin d'un compte Microsoft qui possède Minecraft: Java Edition, comme les autres launchers.",
++  "Choose how to play": "Choisir comment jouer",
++  "A Microsoft account that owns Minecraft: Java Edition can join authenticated servers.": "Un compte Microsoft qui possède Minecraft: Java Edition permet de rejoindre les serveurs avec authentification.",
++  "Use a nickname for singleplayer and servers running in offline mode.": "Utilisez un pseudo en solo et sur les serveurs en mode hors ligne.",
++  "Use 3 to 16 Latin letters, digits or underscores.": "Utilisez entre 3 et 16 lettres latines, chiffres ou tirets bas.",
++  "Nickname, 3 to 16 characters": "Pseudo, de 3 à 16 caractères",
++  "Choose a Microsoft account to play a Java instance.": "Choisissez un compte Microsoft pour lancer une instance Java.",
+   "Your worlds, offline names and settings stay where they are.": "Vos mondes, vos noms hors ligne et vos réglages restent où ils sont.",
+   "Open {link} in your browser and enter this code:": "Ouvrez {link} dans votre navigateur et entrez ce code :",
+   "From my install": "Depuis mon installation",
+diff --git a/launcher/lang/pl.json b/launcher/lang/pl.json
+index 0798c0c..7862da0 100644
+--- a/launcher/lang/pl.json
++++ b/launcher/lang/pl.json
+@@ -65,7 +65,6 @@
+   "Manage accounts": "Zarządzaj kontami",
+   "Offline name": "Nazwa offline",
+   "Offline name · plays": "Nazwa offline · aktywna",
+-  "A name, 3 to 16 letters": "Nazwa od 3 do 16 znaków",
+   "Play offline under another name, and switch from the top bar. Online servers don't take offline names.": "Graj offline pod inną nazwą i przełączaj ją na górnym pasku. Serwery online nie przyjmują nazw offline.",
+   "Add": "Dodaj",
+   "Skin…": "Skórka…",
+@@ -172,8 +171,12 @@
+   "Prepared for Minecraft {version}, without its sounds: the game will be silent. Prepare again to copy them from your Minecraft install.": "Przygotowano dla Minecrafta {version} bez dźwięków: gra będzie wyciszona. Przygotuj ponownie, aby skopiować dźwięki z instalacji Minecrafta.",
+   "This build of the launcher has no Microsoft sign-in (HORIZON_MSA_CLIENT_ID), so it can't start the game.": "Ta kompilacja launchera nie obsługuje logowania Microsoft (HORIZON_MSA_CLIENT_ID), więc nie może uruchomić gry.",
+   "Sign in with a Microsoft account that owns Minecraft: Java Edition to play": "Zaloguj się na konto Microsoft z grą Minecraft: Java Edition, aby grać",
+-  "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers. It also plays online servers with your name and skin.": "Horizon, podobnie jak inne launchery, wymaga konta Microsoft z grą Minecraft: Java Edition. Pozwala też grać na serwerach online z twoją nazwą i skórką.",
+-  "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers.": "Horizon, podobnie jak inne launchery, wymaga konta Microsoft z grą Minecraft: Java Edition.",
++  "Choose how to play": "Wybierz sposób gry",
++  "A Microsoft account that owns Minecraft: Java Edition can join authenticated servers.": "Konto Microsoft z Minecraft: Java Edition pozwala dołączać do serwerów wymagających uwierzytelnienia.",
++  "Use a nickname for singleplayer and servers running in offline mode.": "Użyj pseudonimu w trybie jednoosobowym i na serwerach w trybie offline.",
++  "Use 3 to 16 Latin letters, digits or underscores.": "Użyj od 3 do 16 liter łacińskich, cyfr lub znaków podkreślenia.",
++  "Nickname, 3 to 16 characters": "Pseudonim, od 3 do 16 znaków",
++  "Choose a Microsoft account to play a Java instance.": "Wybierz konto Microsoft, aby zagrać w instancji Java.",
+   "Your worlds, offline names and settings stay where they are.": "Twoje światy, nazwy offline i ustawienia pozostaną na swoim miejscu.",
+   "Open {link} in your browser and enter this code:": "Otwórz {link} w przeglądarce i wpisz ten kod:",
+   "From my install": "Z mojej instalacji",
+diff --git a/launcher/lang/ru.json b/launcher/lang/ru.json
+index 5b1986d..a8602be 100644
+--- a/launcher/lang/ru.json
++++ b/launcher/lang/ru.json
+@@ -65,7 +65,6 @@
+   "Manage accounts": "Управление аккаунтами",
+   "Offline name": "Офлайн-имя",
+   "Offline name · plays": "Офлайн-имя · играет",
+-  "A name, 3 to 16 letters": "Имя, от 3 до 16 букв",
+   "Play offline under another name, and switch from the top bar. Online servers don't take offline names.": "Играйте офлайн под другим именем и переключайтесь в верхней панели. Онлайн-серверы не принимают офлайн-имена.",
+   "Add": "Добавить",
+   "Skin…": "Скин…",
+@@ -160,11 +159,15 @@
+   "Prepared for Minecraft {version}, without its sounds: the game will be silent. Prepare again to copy them from your Minecraft install.": "Подготовлено для Minecraft {version}, но без звуков: игра будет беззвучной. Подготовьте заново, чтобы скопировать их из вашей установки Minecraft.",
+   "This build of the launcher has no Microsoft sign-in (HORIZON_MSA_CLIENT_ID), so it can't start the game.": "В этой сборке лаунчера нет входа через Microsoft (HORIZON_MSA_CLIENT_ID), поэтому она не может запустить игру.",
+   "Sign in with a Microsoft account that owns Minecraft: Java Edition to play": "Чтобы играть, войдите в аккаунт Microsoft, у которого есть Minecraft: Java Edition",
+-  "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers. It also plays online servers with your name and skin.": "Как и другим лаунчерам, Horizon нужен аккаунт Microsoft, у которого есть Minecraft: Java Edition. С ним вы также играете на онлайн-серверах под своим именем и со своим скином.",
+   "Sign in": "Войти",
+   "Sign in with Microsoft": "Войти через Microsoft",
+   "Not now": "Не сейчас",
+-  "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers.": "Как и другим лаунчерам, Horizon нужен аккаунт Microsoft, у которого есть Minecraft: Java Edition.",
++  "Choose how to play": "Как вы хотите играть?",
++  "A Microsoft account that owns Minecraft: Java Edition can join authenticated servers.": "Аккаунт Microsoft с Minecraft: Java Edition позволяет играть на серверах с авторизацией.",
++  "Use a nickname for singleplayer and servers running in offline mode.": "Ник для одиночной игры и серверов в офлайн-режиме.",
++  "Use 3 to 16 Latin letters, digits or underscores.": "Введите от 3 до 16 латинских букв, цифр или подчёркиваний.",
++  "Nickname, 3 to 16 characters": "Ник, от 3 до 16 символов",
++  "Choose a Microsoft account to play a Java instance.": "Выберите аккаунт Microsoft для запуска экземпляра Java.",
+   "Your worlds, offline names and settings stay where they are.": "Ваши миры, офлайн-имена и настройки остаются на месте.",
+   "Open {link} in your browser and enter this code:": "Откройте {link} в браузере и введите этот код:",
+   "From my install": "Из моей установки",
+diff --git a/launcher/lang/uk.json b/launcher/lang/uk.json
+index cf4b349..901adb6 100644
+--- a/launcher/lang/uk.json
++++ b/launcher/lang/uk.json
+@@ -65,7 +65,6 @@
+   "Manage accounts": "Керувати обліковими записами",
+   "Offline name": "Офлайн-ім’я",
+   "Offline name · plays": "Офлайн-ім’я · грає",
+-  "A name, 3 to 16 letters": "Ім’я, від 3 до 16 літер",
+   "Play offline under another name, and switch from the top bar. Online servers don't take offline names.": "Грайте офлайн під іншим ім’ям і перемикайтеся у верхній панелі. Онлайн-сервери не приймають офлайн-імена.",
+   "Add": "Додати",
+   "Skin…": "Скін…",
+@@ -160,11 +159,15 @@
+   "Prepared for Minecraft {version}, without its sounds: the game will be silent. Prepare again to copy them from your Minecraft install.": "Підготовлено для Minecraft {version} без звуків: гра буде беззвучною. Підготуйте знову, щоб скопіювати їх із вашого встановленого Minecraft.",
+   "This build of the launcher has no Microsoft sign-in (HORIZON_MSA_CLIENT_ID), so it can't start the game.": "У цій збірці лаунчера немає входу через Microsoft (HORIZON_MSA_CLIENT_ID), тому вона не може запустити гру.",
+   "Sign in with a Microsoft account that owns Minecraft: Java Edition to play": "Щоб грати, увійдіть з обліковим записом Microsoft, який має Minecraft: Java Edition",
+-  "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers. It also plays online servers with your name and skin.": "Як і іншим лаунчерам, Horizon потрібен обліковий запис Microsoft, який має Minecraft: Java Edition. З ним ви також граєте на онлайн-серверах зі своїм ім’ям і скіном.",
+   "Sign in": "Увійти",
+   "Sign in with Microsoft": "Увійти через Microsoft",
+   "Not now": "Не зараз",
+-  "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers.": "Як і іншим лаунчерам, Horizon потрібен обліковий запис Microsoft, який має Minecraft: Java Edition.",
++  "Choose how to play": "Як ви хочете грати?",
++  "A Microsoft account that owns Minecraft: Java Edition can join authenticated servers.": "Обліковий запис Microsoft із Minecraft: Java Edition дає змогу грати на серверах з автентифікацією.",
++  "Use a nickname for singleplayer and servers running in offline mode.": "Псевдонім для одиночної гри й серверів в офлайн-режимі.",
++  "Use 3 to 16 Latin letters, digits or underscores.": "Введіть від 3 до 16 латинських літер, цифр або символів підкреслення.",
++  "Nickname, 3 to 16 characters": "Псевдонім, від 3 до 16 символів",
++  "Choose a Microsoft account to play a Java instance.": "Виберіть обліковий запис Microsoft для запуску екземпляра Java.",
+   "Your worlds, offline names and settings stay where they are.": "Ваші світи, офлайн-імена й налаштування залишаться на місці.",
+   "Open {link} in your browser and enter this code:": "Відкрийте {link} у браузері та введіть цей код:",
+   "From my install": "З мого встановлення",
+diff --git a/launcher/lang/zh.json b/launcher/lang/zh.json
+index d0bc4fb..c7d2aac 100644
+--- a/launcher/lang/zh.json
++++ b/launcher/lang/zh.json
+@@ -65,7 +65,6 @@
+   "Manage accounts": "管理账户",
+   "Offline name": "离线名称",
+   "Offline name · plays": "离线名称 · 当前使用",
+-  "A name, 3 to 16 letters": "名称，3 到 16 个字母",
+   "Play offline under another name, and switch from the top bar. Online servers don't take offline names.": "用其他名称离线游玩，可在顶栏切换。在线服务器不接受离线名称。",
+   "Add": "添加",
+   "Skin…": "皮肤…",
+@@ -158,11 +157,15 @@
+   "Prepared for Minecraft {version}, without its sounds: the game will be silent. Prepare again to copy them from your Minecraft install.": "已为 Minecraft {version} 准备好，但缺少声音：游戏将没有声音。重新准备即可从你的 Minecraft 安装中复制声音。",
+   "This build of the launcher has no Microsoft sign-in (HORIZON_MSA_CLIENT_ID), so it can't start the game.": "此版本启动器未配置 Microsoft 登录（HORIZON_MSA_CLIENT_ID），因此无法启动游戏。",
+   "Sign in with a Microsoft account that owns Minecraft: Java Edition to play": "登录拥有 Minecraft: Java Edition 的 Microsoft 账户，即可开始游戏",
+-  "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers. It also plays online servers with your name and skin.": "和其他启动器一样，Horizon 需要一个拥有 Minecraft: Java Edition 的 Microsoft 账户。你也可以使用自己的名称和皮肤游玩在线服务器。",
+   "Sign in": "登录",
+   "Sign in with Microsoft": "使用 Microsoft 账户登录",
+   "Not now": "暂不",
+-  "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers.": "和其他启动器一样，Horizon 需要一个拥有 Minecraft: Java Edition 的 Microsoft 账户。",
++  "Choose how to play": "选择游戏方式",
++  "A Microsoft account that owns Minecraft: Java Edition can join authenticated servers.": "拥有 Minecraft: Java Edition 的 Microsoft 账户可以加入要求身份验证的服务器。",
++  "Use a nickname for singleplayer and servers running in offline mode.": "可使用昵称游玩单人模式和离线模式服务器。",
++  "Use 3 to 16 Latin letters, digits or underscores.": "请输入 3 到 16 个拉丁字母、数字或下划线。",
++  "Nickname, 3 to 16 characters": "昵称，3 到 16 个字符",
++  "Choose a Microsoft account to play a Java instance.": "请选择 Microsoft 账户来运行 Java 实例。",
+   "Your worlds, offline names and settings stay where they are.": "你的世界、离线名称和设置保持不变。",
+   "Open {link} in your browser and enter this code:": "在浏览器中打开 {link}，然后输入此代码：",
+   "From my install": "使用已有安装",
+diff --git a/launcher/src/account.rs b/launcher/src/account.rs
+index 8c0d558..745d723 100644
+--- a/launcher/src/account.rs
++++ b/launcher/src/account.rs
+@@ -5,9 +5,8 @@
+ //! reads once (`--session-file`), never on its command line. Tokens never reach logs, errors or
+ //! output.
+ //!
+-//! The owner gate ([`launch`]): the launcher starts the game only while an account in it owns
+-//! Minecraft: Java Edition, as other launchers do. Offline names play behind such an account.
+-//! The game binary itself, its harnesses and the servers don't go through the launcher's gate.
++//! Microsoft play and game downloads use the owner gate ([`launch`]). An explicit offline
++//! name can start prepared Horizon without sending a Microsoft session to the game.
+ //!
+ //! The Azure app (client ID) is Horizon's own and is configuration: `HORIZON_MSA_CLIENT_ID` at
+ //! build time, or at run time to override it. Without one, sign-in says it is not configured.
+@@ -21,10 +20,11 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
+ pub const SERVICE: &str = "dev.playhorizon.launcher";
+ const SCOPE: &str = "XboxLive.signin offline_access";
+ pub const NOT_CONFIGURED: &str =
+-    "This build of the launcher has no Microsoft sign-in (HORIZON_MSA_CLIENT_ID), so it can't start the game.";
+-/// What every Play says while no account in the launcher owns the game.
++    "This build of the launcher has no Microsoft sign-in (HORIZON_MSA_CLIENT_ID).";
++/// What a launch that needs an owner says when none can play.
+ pub const NEEDS_OWNER: &str =
+     "Sign in with a Microsoft account that owns Minecraft: Java Edition to play";
++pub(crate) const SESSION_FILE_ENV: &str = "HORIZON_SESSION_FILE";
+ const DOES_NOT_OWN: &str = "This account doesn't own Minecraft: Java Edition.";
+ const NO_PROFILE: &str =
+     "This account has no Minecraft profile yet. Create one at minecraft.net, then sign in again.";
+@@ -841,9 +841,6 @@ pub enum Player {
+     GameName,
+ }
+ 
+-const OFFLINE_NEEDS_OWNER: &str =
+-    "Offline names need a Microsoft account that owns Minecraft: Java Edition in the launcher.";
+-
+ /// The secrets an account keeps in `store`, if it still has them there.
+ fn secrets_in(store: &dyn SecretStore, uuid: &str) -> Option<Secrets> {
+     store
+@@ -864,12 +861,30 @@ impl Accounts {
+         crate::backend::data_dir().join("accounts.json")
+     }
+     pub fn load() -> Self {
++        let _guard = ACCOUNTS_FILE.lock().unwrap_or_else(|e| e.into_inner());
++        Self::read()
++    }
++    fn read() -> Self {
+         std::fs::read_to_string(Self::path())
+             .ok()
+             .and_then(|t| serde_json::from_str(&t).ok())
+             .unwrap_or_default()
+     }
+     pub fn save(&self) -> Result<(), String> {
++        let _guard = ACCOUNTS_FILE.lock().unwrap_or_else(|e| e.into_inner());
++        self.write()
++    }
++    pub(crate) fn save_if_unchanged(&self, original: &Self) -> Result<(), String> {
++        if self != original {
++            // A network refresh may finish after the user has switched accounts.
++            let _guard = ACCOUNTS_FILE.lock().unwrap_or_else(|e| e.into_inner());
++            if Self::read() == *original {
++                return self.write();
++            }
++        }
++        Ok(())
++    }
++    fn write(&self) -> Result<(), String> {
+         let path = Self::path();
+         if let Some(dir) = path.parent() {
+             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+@@ -900,14 +915,14 @@ impl Accounts {
+             &serde_json::to_string(secrets).map_err(|e| e.to_string())?,
+         )?;
+         self.selected = Some(account.uuid.clone());
++        self.offline_selected = None;
+         match self.accounts.iter_mut().find(|a| a.uuid == account.uuid) {
+             Some(a) => *a = account,
+             None => self.accounts.push(account),
+         }
+         Ok(())
+     }
+-    /// Whether an account here owned the game at its last check (the keychain's answer, no
+-    /// request): what Play and offline names need.
++    /// Whether an account here owned the game at its last check (the keychain's answer).
+     pub fn has_owner(&self, store: &dyn SecretStore) -> bool {
+         self.accounts
+             .iter()
+@@ -916,39 +931,24 @@ impl Accounts {
+ 
+     /// Who plays now.
+     pub fn player(&self) -> Player {
+-        match (self.selected(), &self.offline_selected) {
++        match (self.selected(), self.name_arg()) {
+             (Some(a), _) => Player::Microsoft(a.uuid.clone()),
+-            (None, Some(name)) => Player::Offline(name.clone()),
++            (None, Some(name)) => Player::Offline(name.to_owned()),
+             (None, None) => Player::GameName,
+         }
+     }
+ 
+-    /// Plays as `who`: an account, an offline name (kept, only beside an account that owns the
+-    /// game), or the game's own name.
+-    pub fn play_as(&mut self, store: &dyn SecretStore, who: Player) -> Result<(), String> {
+-        self.play_as_with(store, who, false)
+-    }
+-
+-    /// [`Self::play_as`], where `offline_without_owner` (the window's hidden developer option,
+-    /// `backend::Settings::dev_offline`) lets an offline name play without an account that owns
+-    /// the game.
+-    pub fn play_as_with(
+-        &mut self,
+-        store: &dyn SecretStore,
+-        who: Player,
+-        offline_without_owner: bool,
+-    ) -> Result<(), String> {
++    /// Selects a signed-in account, a validated offline name, or the game's own name.
++    pub fn play_as(&mut self, who: Player) -> Result<(), String> {
+         match who {
+             Player::Microsoft(uuid) => {
+                 if !self.accounts.iter().any(|a| a.uuid == uuid) {
+                     return Err("That account isn't signed in.".into());
+                 }
+                 self.selected = Some(uuid);
++                self.offline_selected = None;
+             }
+             Player::Offline(name) => {
+-                if !offline_without_owner && !self.has_owner(store) {
+-                    return Err(OFFLINE_NEEDS_OWNER.into());
+-                }
+                 let name = self.add_offline(&name)?;
+                 self.selected = None;
+                 self.offline_selected = Some(name);
+@@ -1014,9 +1014,12 @@ impl Accounts {
+ 
+     /// The game's `--name` for this run: the offline name, when one plays.
+     pub fn name_arg(&self) -> Option<&str> {
+-        match self.selected() {
++        match self.selected {
+             Some(_) => None,
+-            None => self.offline_selected.as_deref(),
++            None => self
++                .offline_selected
++                .as_deref()
++                .filter(|name| valid_offline_name(name)),
+         }
+     }
+ 
+@@ -1027,8 +1030,7 @@ impl Accounts {
+         }
+     }
+ 
+-    /// Sign out: the secrets leave the keychain, the account the list. Offline names stay, but
+-    /// play only once an account that owns the game is back.
++    /// Sign out: the secrets leave the keychain, the account the list. Offline names stay.
+     pub fn remove(&mut self, store: &dyn SecretStore, uuid: &str) -> Result<(), String> {
+         store.delete(uuid)?;
+         self.accounts.retain(|a| a.uuid != uuid);
+@@ -1039,7 +1041,9 @@ impl Accounts {
+     }
+ }
+ 
+-/// No account in the launcher owns Minecraft: Java Edition: the game must not start.
++static ACCOUNTS_FILE: Mutex<()> = Mutex::new(());
++
++/// No account in the launcher owns Minecraft: Java Edition for a path that requires one.
+ #[derive(Debug, PartialEq)]
+ pub struct NoOwner;
+ impl std::fmt::Display for NoOwner {
+@@ -1144,10 +1148,9 @@ pub fn launch(
+     }
+ }
+ 
+-/// The owner gate before the game starts. With the window's hidden developer option
+-/// (`backend::Settings::dev_offline`, `offline_without_owner`) no owner is no refusal: the game
+-/// starts offline, without a session and without an `owner`. Downloads never come through here:
+-/// `backend::download_for_owner` asks [`launch`] itself, so the option never downloads the game.
++/// The owner gate for the native game. A selected offline name needs no owner or session.
++/// The window's developer option also accepts a launch without an owner. Game downloads
++/// and Java instances use [`launch`] directly.
+ pub fn launch_for_game(
+     ep: &Endpoints,
+     client_id: Option<&str>,
+@@ -1155,6 +1158,9 @@ pub fn launch_for_game(
+     accounts: &mut Accounts,
+     offline_without_owner: bool,
+ ) -> Result<Launch, NoOwner> {
++    if accounts.name_arg().is_some() {
++        return Ok(Launch::default());
++    }
+     match launch(ep, client_id, store, accounts) {
+         Err(NoOwner) if offline_without_owner => Ok(Launch::default()),
+         pass => pass,
+@@ -1215,14 +1221,13 @@ pub enum SignInState {
+ /// A sign-in on its own thread, from the code to the saved account.
+ pub struct SignIn {
+     state: std::sync::Arc<Mutex<SignInState>>,
+-    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
++    cancel: std::sync::Arc<Mutex<bool>>,
+ }
+ 
+ impl SignIn {
+     pub fn start() -> Self {
+-        use std::sync::atomic::Ordering;
+         let state = std::sync::Arc::new(Mutex::new(SignInState::Starting));
+-        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
++        let cancel = std::sync::Arc::new(Mutex::new(false));
+         let (thread_state, thread_cancel) = (state.clone(), cancel.clone());
+         std::thread::spawn(move || {
+             let set = |s| *thread_state.lock().unwrap() = s;
+@@ -1232,9 +1237,13 @@ impl SignIn {
+                 let code = device_code(&ep, &client_id)?;
+                 set(SignInState::Code(code.clone()));
+                 let ms = wait_for_sign_in(&ep, &client_id, &code, &|| {
+-                    thread_cancel.load(Ordering::Relaxed)
++                    *thread_cancel.lock().unwrap()
+                 })?;
+                 let (account, secrets) = finish_sign_in(&ep, ms)?;
++                let cancelled = thread_cancel.lock().unwrap();
++                if *cancelled {
++                    return Err("Sign-in cancelled.".into());
++                }
+                 let mut accounts = Accounts::load();
+                 accounts.add(store(), account.clone(), &secrets)?;
+                 accounts.save()?;
+@@ -1248,19 +1257,52 @@ impl SignIn {
+         self.state.lock().unwrap().clone()
+     }
+     pub fn cancel(&self) {
+-        self.cancel
+-            .store(true, std::sync::atomic::Ordering::Relaxed);
++        *self.cancel.lock().unwrap() = true;
++    }
++}
++
++/// The identity chosen when the launcher started preparing this native launch.
++#[derive(Default)]
++pub struct GameSession {
++    file: Option<PathBuf>,
++    name: Option<String>,
++    look: Vec<(&'static str, String)>,
++    pub offline: Option<String>,
++    pub has_owner: bool,
++}
++
++impl GameSession {
++    pub fn is_named_offline(&self) -> bool {
++        self.name.is_some()
++    }
++
++    pub fn apply_to(&self, cmd: &mut std::process::Command) {
++        cmd.env_remove(SESSION_FILE_ENV);
++        if let Some(file) = &self.file {
++            cmd.arg("--session-file").arg(file);
++        }
++        if let Some(name) = &self.name {
++            cmd.arg("--name")
++                .arg(name)
++                .envs(self.look.iter().map(|(k, v)| (k, v)));
++        }
+     }
+ }
+ 
+-/// The owner gate for the game about to start, then the selected account's session in a file
+-/// for it: the file (none: offline) and why the account plays offline this time, if it does.
+-/// `offline_without_owner`: see [`launch_for_game`].
++/// Resolve the selected native identity, keeping the name and its look together.
+ pub fn session_for_game(
+     game_home: &Path,
+     offline_without_owner: bool,
+-) -> Result<(Option<PathBuf>, Option<String>), NoOwner> {
++) -> Result<GameSession, NoOwner> {
+     let mut accounts = Accounts::load();
++    if let Some(name) = accounts.name_arg() {
++        return Ok(GameSession {
++            name: Some(name.to_owned()),
++            look: accounts.look_env(),
++            ..GameSession::default()
++        });
++    }
++    let original = accounts.clone();
+     let pass = launch_for_game(
+         &Endpoints::live(),
+         client_id().as_deref(),
+@@ -1268,14 +1310,19 @@ pub fn session_for_game(
+         &mut accounts,
+         offline_without_owner,
+     )?;
+-    let _ = accounts.save();
+-    let Some((account, secrets)) = pass.session else {
+-        return Ok((None, pass.offline));
++    let _ = accounts.save_if_unchanged(&original);
++    let mut session = GameSession {
++        offline: pass.offline,
++        has_owner: !offline_without_owner || pass.owner.is_some(),
++        ..GameSession::default()
+     };
+-    match write_session_file(&game_home.join("sessions"), &account, &secrets) {
+-        Ok(file) => Ok((Some(file), None)),
+-        Err(e) => Ok((None, Some(e))),
++    if let Some((account, secrets)) = pass.session {
++        match write_session_file(&game_home.join("sessions"), &account, &secrets) {
++            Ok(file) => session.file = Some(file),
++            Err(e) => session.offline = Some(e),
++        }
+     }
++    Ok(session)
+ }
+ 
+ /// Who plays the real Minecraft: Java Edition (a Java instance), past the owner gate itself
+@@ -1284,13 +1331,14 @@ pub fn session_for_game(
+ /// token on its command line, as Mojang's launcher gives it; that command is never logged.
+ pub fn java_player() -> Result<crate::java_launch::Player, String> {
+     let mut accounts = Accounts::load();
++    let original = accounts.clone();
+     let player = java_player_with(
+         &Endpoints::live(),
+         client_id().as_deref(),
+         store(),
+         &mut accounts,
+     );
+-    let _ = accounts.save();
++    let _ = accounts.save_if_unchanged(&original);
+     player
+ }
+ 
+@@ -1300,6 +1348,9 @@ fn java_player_with(
+     store: &dyn SecretStore,
+     accounts: &mut Accounts,
+ ) -> Result<crate::java_launch::Player, String> {
++    if accounts.name_arg().is_some() {
++        return Err("Select a Microsoft account that owns Minecraft: Java Edition to play a Java instance.".into());
++    }
+     let pass = launch(ep, client_id, store, accounts).map_err(|e| e.to_string())?;
+     let kept = || {
+         let order = accounts.selected().into_iter().chain(&accounts.accounts);
+diff --git a/launcher/src/account/tests.rs b/launcher/src/account/tests.rs
+index bb4f7bd..c9dbb15 100644
+--- a/launcher/src/account/tests.rs
++++ b/launcher/src/account/tests.rs
+@@ -383,7 +383,7 @@ fn an_owner_plays_with_a_session() {
+     let (_, ep) = mock(|_| {});
+     let store = MemoryStore::default();
+     let mut accounts = signed_in(&store, &secrets("mc-token", true));
+-    let pass = launch(&ep, Some("test-client"), &store, &mut accounts).unwrap();
++    let pass = launch_for_game(&ep, Some("test-client"), &store, &mut accounts, false).unwrap();
+     let (account, session) = pass.session.unwrap();
+     assert_eq!(
+         (account.name.as_str(), session.minecraft_token.as_str()),
+@@ -503,7 +503,7 @@ fn any_owner_opens_the_gate_and_the_one_who_plays_brings_the_session() {
+         .unwrap()
+         .starts_with("Alex is no longer signed in"));
+     assert_eq!(pass.owner.unwrap().0.name, "Notch");
+-    // An offline name plays: Notch is asked, and no session goes to the game.
++    // The strict owner gate checks Notch for other launcher operations.
+     accounts.selected = None;
+     m.lock().unwrap().log.clear();
+     let pass = launch(&ep, Some("test-client"), &store, &mut accounts).unwrap();
+@@ -514,71 +514,70 @@ fn any_owner_opens_the_gate_and_the_one_who_plays_brings_the_session() {
+ }
+ 
+ #[test]
+-fn offline_names_play_only_beside_an_owner() {
++fn an_explicit_offline_name_does_not_request_credentials() {
++    struct NoSecrets;
++    impl SecretStore for NoSecrets {
++        fn get(&self, _: &str) -> Result<Option<String>, String> {
++            panic!("an offline launch read the keychain");
++        }
++        fn set(&self, _: &str, _: &str) -> Result<(), String> {
++            panic!("an offline launch wrote to the keychain");
++        }
++        fn delete(&self, _: &str) -> Result<(), String> {
++            panic!("an offline launch deleted a keychain entry");
++        }
++        fn persistent(&self) -> bool {
++            false
++        }
++    }
+     let store = MemoryStore::default();
+-    let mut accounts = Accounts::default();
+-    let refused = accounts.play_as(&store, Player::Offline("Builder_1".into()));
+-    assert_eq!(refused.unwrap_err(), OFFLINE_NEEDS_OWNER);
+-    assert!(accounts.offline.is_empty());
+     let mut accounts = signed_in(&store, &secrets("mc-token", true));
+-    accounts
+-        .play_as(&store, Player::Offline("Builder_1".into()))
+-        .unwrap();
+-    // Signing the last owner out keeps the name, which no longer plays.
+-    accounts.remove(&store, UUID).unwrap();
+-    assert_eq!(accounts.offline, ["Builder_1"]);
++    accounts.play_as(Player::Offline("Builder_1".into())).unwrap();
+     assert_eq!(accounts.player(), Player::Offline("Builder_1".into()));
+-    assert!(!accounts.has_owner(&store));
+-    let (_, ep) = mock(|_| {});
+-    assert!(launch(&ep, Some("test-client"), &store, &mut accounts).is_err());
+-    assert!(accounts
+-        .play_as(&store, Player::Offline("Builder_2".into()))
+-        .is_err());
++    let (mock, ep) = mock(|_| {});
++    let pass = launch_for_game(&ep, Some("test-client"), &NoSecrets, &mut accounts, false).unwrap();
++    assert!(pass.session.is_none() && pass.owner.is_none() && pass.offline.is_none());
++    assert!(mock.lock().unwrap().log.is_empty());
+ }
+ 
+ #[test]
+-fn the_developer_option_off_is_the_owner_gate() {
++fn a_generated_name_uses_the_owner_gate_unless_the_developer_option_is_on() {
+     let store = MemoryStore::default();
+     let mut accounts = Accounts::default();
+-    let refused = accounts.play_as_with(&store, Player::Offline("Builder_1".into()), false);
+-    assert_eq!(refused.unwrap_err(), OFFLINE_NEEDS_OWNER);
+-    assert_eq!(accounts, Accounts::default());
+     let (_, ep) = mock(|m| m.owns_game = false);
+     let refused = launch_for_game(&ep, Some("test-client"), &store, &mut accounts, false);
+     assert_eq!(refused.unwrap_err(), NoOwner);
++    let pass = launch_for_game(&ep, Some("test-client"), &store, &mut accounts, true).unwrap();
++    assert!(pass.session.is_none() && pass.owner.is_none() && pass.offline.is_none());
++    // The normal path still refuses a selected account without Minecraft.
+     let mut accounts = signed_in(&store, &secrets("mc-token", true));
+-    let refused = launch_for_game(&ep, Some("test-client"), &store, &mut accounts, false);
+-    assert_eq!(refused.unwrap_err(), NoOwner);
++    assert_eq!(
++        launch_for_game(&ep, Some("test-client"), &store, &mut accounts, false).unwrap_err(),
++        NoOwner
++    );
+ }
+ 
+ #[test]
+-fn the_developer_option_plays_offline_names_without_an_owner() {
++fn an_offline_name_does_not_authorize_downloads() {
+     let store = MemoryStore::default();
+     let mut accounts = Accounts::default();
+-    accounts
+-        .play_as_with(&store, Player::Offline("Builder_1".into()), true)
+-        .unwrap();
+-    assert_eq!(accounts.player(), Player::Offline("Builder_1".into()));
+-    assert_eq!(accounts.name_arg(), Some("Builder_1"));
+-    // The game starts offline: no request, no session, and no owner to download the game for.
+-    let (m, ep) = mock(|_| {});
+-    let pass = launch_for_game(&ep, Some("test-client"), &store, &mut accounts, true).unwrap();
+-    assert!(pass.session.is_none() && pass.owner.is_none() && pass.offline.is_none());
+-    assert!(m.lock().unwrap().log.is_empty());
+-    // Beside an account the services say doesn't own the game: the same, still no owner.
+-    let (_, ep) = mock(|m| m.owns_game = false);
+-    let mut accounts = signed_in(&store, &secrets("mc-token", true));
+-    accounts
+-        .play_as_with(&store, Player::Offline("Builder_1".into()), true)
+-        .unwrap();
+-    let pass = launch_for_game(&ep, Some("test-client"), &store, &mut accounts, true).unwrap();
+-    assert!(pass.session.is_none() && pass.owner.is_none());
+-    assert!(!accounts.has_owner(&store));
+-    // A real owner is still found and brings what it brings without the option.
++    accounts.play_as(Player::Offline("Builder_1".into())).unwrap();
+     let (_, ep) = mock(|_| {});
++    assert_eq!(
++        launch(&ep, Some("test-client"), &store, &mut accounts).unwrap_err(),
++        NoOwner
++    );
++}
++
++#[test]
++fn a_named_offline_player_must_select_microsoft_to_play_a_java_instance() {
++    let store = MemoryStore::default();
+     let mut accounts = signed_in(&store, &secrets("mc-token", true));
+-    let pass = launch_for_game(&ep, Some("test-client"), &store, &mut accounts, true).unwrap();
+-    assert_eq!(pass.owner.unwrap().0.name, "Notch");
++    accounts.play_as(Player::Offline("Builder_1".into())).unwrap();
++    let (mock, ep) = mock(|_| {});
++    let error = java_player_with(&ep, Some("test-client"), &store, &mut accounts).unwrap_err();
++    assert!(error.contains("Select a Microsoft account"));
++    assert!(mock.lock().unwrap().log.is_empty());
+ }
+ 
+ #[test]
+@@ -758,22 +757,23 @@ fn offline_names_switch_with_accounts() {
+     };
+     assert_eq!(a.player(), Player::Microsoft("abc".into()));
+     assert_eq!(a.name_arg(), None);
+-    a.play_as(&store, Player::Offline("Builder_1".into()))
++    a.play_as(Player::Offline("Builder_1".into()))
+         .unwrap();
+     assert_eq!(a.player(), Player::Offline("Builder_1".into()));
+     assert_eq!(a.name_arg(), Some("Builder_1"));
+     // Kept once, as first written, whatever the case.
+-    a.play_as(&store, Player::Offline("builder_1".into()))
++    a.play_as(Player::Offline("builder_1".into()))
+         .unwrap();
+     assert_eq!(a.offline, ["Builder_1"]);
+     assert_eq!(a.name_arg(), Some("Builder_1"));
+     assert!(a.add_offline("no spaces").is_err());
+     assert!(a.add_offline("ab").is_err());
+     assert!(a.add_offline("seventeen_letters").is_err());
+-    a.play_as(&store, Player::Microsoft("abc".into())).unwrap();
++    a.play_as(Player::Microsoft("abc".into())).unwrap();
+     assert_eq!(a.name_arg(), None, "an account plays with its own name");
+-    assert!(a.play_as(&store, Player::Microsoft("zzz".into())).is_err());
+-    a.play_as(&store, Player::Offline("Builder_1".into()))
++    assert!(a.play_as(Player::Microsoft("zzz".into())).is_err());
++    assert_eq!(a.player(), Player::Microsoft("abc".into()));
++    a.play_as(Player::Offline("Builder_1".into()))
+         .unwrap();
+     // Forgetting drops the look and the name's skin and cape files too.
+     let dir = std::env::temp_dir().join(format!("horizon-accounts-{}", std::process::id()));
+diff --git a/launcher/src/backend.rs b/launcher/src/backend.rs
+index a125bef..256b6ce 100644
+--- a/launcher/src/backend.rs
++++ b/launcher/src/backend.rs
+@@ -1357,15 +1357,15 @@ fn download_for_owner(
+     log: &dyn Fn(String),
+ ) -> Result<(), String> {
+     let mut accounts = account::Accounts::load();
+-    // The strict gate, never `launch_for_game`: the developer option that lets offline names
+-    // play without an owner must not download the game for them.
++    let original = accounts.clone();
++    // The strict gate for Mojang downloads is independent of the native account mode.
+     let pass = account::launch(
+         &account::Endpoints::live(),
+         account::client_id().as_deref(),
+         account::store(),
+         &mut accounts,
+     );
+-    let _ = accounts.save();
++    let _ = accounts.save_if_unchanged(&original);
+     download_for(pins, dir, pass, !accounts.accounts.is_empty(), fetch, log)
+ }
+ 
+@@ -2082,9 +2082,33 @@ pub fn game_args() -> Vec<String> {
+     split_args(&Settings::load().game_args)
+ }
+ 
+-/// Appends the player's extra game arguments, so they add to the launcher's own or override them.
+-pub fn append_game_args(cmd: &mut Command) {
+-    cmd.args(game_args());
++/// Appends the player's extra game arguments, keeping the chosen identity owned by the launcher.
++pub fn append_game_args(cmd: &mut Command) -> Result<(), String> {
++    append_client_args(cmd, game_args())
++}
++
++pub fn append_client_args<S: AsRef<str>>(
++    cmd: &mut Command,
++    args: impl IntoIterator<Item = S>,
++) -> Result<(), String> {
++    let args: Vec<_> = args.into_iter().collect();
++    if args.iter().any(|arg| {
++        let arg = arg.as_ref();
++        arg == "--session-file" || arg.starts_with("--session-file=")
++    }) {
++        return Err("The launcher supplies the session for the selected account. Remove --session-file from the extra game arguments.".into());
++    }
++    let has_name = cmd.get_args().any(|arg| arg == "--name");
++    let mut args = args.into_iter();
++    while let Some(arg) = args.next() {
++        let arg = arg.as_ref();
++        if has_name && arg == "--name" {
++            let _ = args.next();
++        } else if !(has_name && arg.starts_with("--name=")) {
++            cmd.arg(arg);
++        }
++    }
++    Ok(())
+ }
+ 
+ pub fn client_command(tag: &str) -> Command {
+@@ -2266,26 +2290,22 @@ pub fn need_prepared(tag: &str) -> Result<(), String> {
+     }
+ }
+ 
+-/// The client's command, once the owner gate lets it start and its resources are prepared. Past
+-/// the gate, a sign-in that can't be renewed (no network, expired) still lets the game start,
+-/// offline.
++/// The client's command for prepared resources and the selected identity.
+ pub fn client(tag: &str) -> Result<Command, String> {
+-    let (session, offline) = account::session_for_game(&game_home(), false)
++    let session = account::session_for_game(&game_home(), false)
+         .map_err(|refused| format!("{refused} Sign in with `horizon-launcher account sign-in`."))?;
+     need_prepared(tag)?;
+     complete_assets(tag);
+     crate::browser::horizon::before_play(&game_home());
+     let mut cmd = client_command(tag);
+-    if let Some(file) = session {
+-        cmd.arg("--session-file").arg(file);
+-    }
+-    if let Some(e) = offline {
++    session.apply_to(&mut cmd);
++    if let Some(e) = session.offline {
+         eprintln!("Playing offline: {e}");
+     }
+     if let Some(e) = account::take_unsaved() {
+         eprintln!("{e}");
+     }
+-    append_game_args(&mut cmd);
++    append_game_args(&mut cmd)?;
+     Ok(cmd)
+ }
+ 
+@@ -2851,9 +2871,8 @@ pub enum Msg {
+     Keychain(Option<String>),
+     /// Whether an account in the launcher owned the game at its last check (the owner gate).
+     Owner(bool),
+-    /// The owner gate's answer for the game about to start: the selected account's session
+-    /// file (none = offline) and why it plays offline, if it does.
+-    Session(Result<(Option<PathBuf>, Option<String>), crate::account::NoOwner>),
++    /// The identity selected for the native game about to start.
++    Session(Result<crate::account::GameSession, crate::account::NoOwner>),
+     /// A modpack step's line (`modpacks`).
+     PackLine(String),
+     /// A modpack step ended: the pack as it now is.
+@@ -3069,10 +3088,8 @@ pub struct Settings {
+     /// The player has read what installing a native mod starts (`native_mods::needs_notice`).
+     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+     pub native_mods_noticed: bool,
+-    /// Developer options (hidden: seven clicks on the sidebar's launcher version reveal them):
+-    /// offline names play without an account that owns the game, in the window only
+-    /// (`account::Accounts::play_as_with`, `account::launch_for_game`). Never a download: the game still
+-    /// comes from the player's own install. Off by default, and absent from the file while off.
++    /// Developer option for playing with a generated name without an owner, in the window only.
++    /// The game still comes from the player's own install. Off by default.
+     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+     pub dev_offline: bool,
+ }
+@@ -3173,6 +3190,25 @@ mod tests {
+         fs::remove_dir_all(&dir).unwrap();
+     }
+ 
++    #[test]
++    fn extra_game_arguments_cannot_override_the_selected_native_identity() {
++        let mut cmd = Command::new(CLIENT);
++        cmd.args(["--name", "Builder_1"]);
++        append_client_args(&mut cmd, ["--name", "Other", "--creative"]).unwrap();
++        assert_eq!(
++            cmd.get_args().collect::<Vec<_>>(),
++            ["--name", "Builder_1", "--creative"].map(std::ffi::OsStr::new)
++        );
++        assert!(append_client_args(&mut cmd, ["--session-file", "outside.json"]).is_err());
++        assert!(append_client_args(&mut cmd, ["--session-file=outside.json"]).is_err());
++        let mut cmd = Command::new(CLIENT);
++        append_client_args(&mut cmd, ["--name", "Custom"]).unwrap();
++        assert_eq!(
++            cmd.get_args().collect::<Vec<_>>(),
++            ["--name", "Custom"].map(std::ffi::OsStr::new)
++        );
++    }
++
+     /// The launcher downloads Mojang's game files (client jar, libraries, assets) only for an
+     /// account the services said owns the game: never without one, and never past the gate by
+     /// the developer option (`Settings::dev_offline`), whose pass has no owner.
+diff --git a/launcher/src/cli.rs b/launcher/src/cli.rs
+index e2efb90..7dd4dc6 100644
+--- a/launcher/src/cli.rs
++++ b/launcher/src/cli.rs
+@@ -111,9 +111,8 @@ enum AccountCmd {
+     },
+     /// Play as this account, or as one of your offline names
+     Select { who: String },
+-    /// Play offline (LAN, offline-mode servers) beside a signed-in account that owns the game:
+-    /// as NAME (kept to switch back to; 3 to 16 letters, digits or _), or as the name the game
+-    /// made up
++    /// Play prepared Horizon offline (LAN and offline-mode servers) as NAME (3 to 16
++    /// letters, digits or _), or reset to the game's generated name
+     Offline { name: Option<String> },
+     /// Forget one of your offline names; its skin and cape go with it
+     ForgetOffline { name: String },
+@@ -1244,13 +1243,8 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
+             if creative {
+                 cmd.arg("--creative");
+             }
+-            cmd.args(arg);
++            backend::append_client_args(&mut cmd, arg)?;
+             let started = std::time::Instant::now();
+-            let accounts = Accounts::load();
+-            if let Some(name) = accounts.name_arg() {
+-                cmd.arg("--name").arg(name);
+-            }
+-            cmd.envs(accounts.look_env());
+             let vars = instance.vars(cmd.get_program());
+             cmd.envs(vars.iter().map(|(k, v)| (k, v)));
+             let played = attached(horizon_launcher::launch::wrap(cmd, &instance.launch));
+@@ -1698,7 +1692,7 @@ fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
+                 ),
+                 (None, None) => return Err(find(&accounts, &who).unwrap_err()),
+             };
+-            accounts.play_as(account::store(), player)?;
++            accounts.play_as(player)?;
+             accounts.save()?;
+             println!("The game plays as {name}.");
+         }
+@@ -1707,7 +1701,7 @@ fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
+                 Some(n) => account::Player::Offline(n),
+                 None => account::Player::GameName,
+             };
+-            accounts.play_as(account::store(), player)?;
++            accounts.play_as(player)?;
+             accounts.save()?;
+             match accounts.name_arg() {
+                 Some(n) => println!("The game plays offline as {n}."),
+diff --git a/launcher/src/friends.rs b/launcher/src/friends.rs
+index 1bb3e80..3a0a5ef 100644
+--- a/launcher/src/friends.rs
++++ b/launcher/src/friends.rs
+@@ -447,19 +447,12 @@ impl Ready {
+     }
+ 
+     pub fn authenticated_command(&self) -> Result<Command, String> {
+-        let (session, offline) = account::session_for_game(&self.home, false).map_err(err)?;
++        let session = account::session_for_game(&self.home, false).map_err(err)?;
+         let mut cmd = self.command();
+-        if let Some(file) = session {
+-            cmd.arg("--session-file").arg(file);
+-        }
+-        if let Some(why) = offline {
++        session.apply_to(&mut cmd);
++        if let Some(why) = session.offline {
+             eprintln!("Playing offline: {why}");
+         }
+-        let accounts = account::Accounts::load();
+-        if let Some(name) = accounts.name_arg() {
+-            cmd.arg("--name").arg(name);
+-        }
+-        cmd.envs(accounts.look_env());
+         Ok(cmd)
+     }
+ }
+@@ -467,6 +460,7 @@ impl Ready {
+ fn build_client_command(snapshot: &Path, home: &Path, server: &str, mods: &[PathBuf]) -> Command {
+     let mut cmd = Command::new(snapshot.join("client/horizon-client.exe"));
+     cmd.current_dir(home)
++        .env_remove(account::SESSION_FILE_ENV)
+         .env("HORIZON_HOME", home)
+         .env(
+             "HORIZON_SERVER_STATES",
+diff --git a/launcher/src/launch.rs b/launcher/src/launch.rs
+index 3336a4e..500e9cf 100644
+--- a/launcher/src/launch.rs
++++ b/launcher/src/launch.rs
+@@ -415,6 +415,11 @@ pub fn wrap(cmd: Command, launch: &Launch) -> Command {
+     }
+     out.envs(switch_env(launch, &found));
+     out.envs(&launch.env);
++    // A native launch owns its session, independent of instance environment overrides.
++    let session_file = crate::account::SESSION_FILE_ENV;
++    if cmd.get_envs().any(|(key, value)| key == session_file && value.is_none()) {
++        out.env_remove(session_file);
++    }
+     out
+ }
+ 
+diff --git a/launcher/src/main.rs b/launcher/src/main.rs
+index b90d0fd..99893d7 100644
+--- a/launcher/src/main.rs
++++ b/launcher/src/main.rs
+@@ -214,6 +214,7 @@ struct Launcher {
+     accounts: Accounts,
+     sign_in: Option<SignIn>,
+     sign_in_state: Option<SignInState>,
++    offline_name_error: Option<String>,
+     /// What to say when the keychain doesn't keep sign-ins ([`account::no_keychain`]).
+     keychain: Option<String>,
+     /// Whether an account here owns the game, by the keychain's last answers (the owner gate);
+@@ -443,6 +444,7 @@ impl Launcher {
+             accounts: Accounts::load(),
+             sign_in: None,
+             sign_in_state: None,
++            offline_name_error: None,
+             keychain: None,
+             owner: None,
+             owner_screen_open: false,
+@@ -721,7 +723,7 @@ impl Launcher {
+                 Msg::Session(session) => {
+                     if let Some(tag) = self.starting_client.take() {
+                         let mut cmd = backend::client_command(&tag);
+-                        let (file, offline) = match session {
++                        let session = match session {
+                             Ok(pass) => pass,
+                             Err(account::NoOwner) => {
+                                 self.owner = Some(false);
+@@ -733,25 +735,17 @@ impl Launcher {
+                                 continue;
+                             }
+                         };
+-                        // Past the gate by the developer option alone is no owner.
+-                        if !self.settings.dev_offline {
++                        if session.has_owner {
+                             self.owner = Some(true);
+                         }
+-                        if let Some(file) = file {
+-                            cmd.arg("--session-file").arg(file);
+-                        }
++                        session.apply_to(&mut cmd);
+                         // Still play, offline, and say why.
+-                        if let Some(e) = offline {
++                        if let Some(e) = session.offline {
+                             self.client_error = Some(format!("Playing offline: {e}"));
+                         } else if let Some(e) = account::take_unsaved() {
+                             self.client_error = Some(e);
+                         }
+                         self.accounts = Accounts::load();
+-                        // An offline name the player picked (the quick switch).
+-                        if let Some(name) = self.accounts.name_arg() {
+-                            cmd.arg("--name").arg(name);
+-                        }
+-                        cmd.envs(self.accounts.look_env());
+                         // A pack's Play button plays that pack; Play plays the selected instance.
+                         let (profile, run) = match self.starting_pack.take() {
+                             Some(work) => {
+@@ -780,7 +774,10 @@ impl Launcher {
+                         if let Some((flag, value)) = self.quick_play.take() {
+                             cmd.arg(flag).arg(value);
+                         }
+-                        backend::append_game_args(&mut cmd);
++                        if let Err(error) = backend::append_game_args(&mut cmd) {
++                            self.client_error = Some(error);
++                            continue;
++                        }
+                         // Last, around every argument: the instance's pre-launch command,
+                         // wrapper and variables.
+                         let instance = run
+@@ -1168,6 +1165,13 @@ impl Launcher {
+             .filter(|i| i.java.is_some())
+             .cloned();
+         if let Some(instance) = java {
++            if self.accounts.name_arg().is_some() {
++                self.joining = None;
++                self.quick_play = None;
++                self.client_error =
++                    Some(tr("Choose a Microsoft account to play a Java instance.").to_string());
++                return;
++            }
+             // Mojang's game: no Horizon version or preparation, only no game already running.
+             // It joins a server; a friend's code and opening a world are Horizon's.
+             self.joining = None;
+@@ -1197,6 +1201,7 @@ impl Launcher {
+     /// (downloaded the first time, their lines in the log), then `drain` starts the game when
+     /// the command arrives.
+     fn start_java(&mut self, instance: instances::Instance, server: Option<String>) {
++        self.cancel_account_sign_in();
+         self.client_error = None;
+         self.crash = None;
+         self.prepare_log.clear();
+@@ -1243,6 +1248,7 @@ impl Launcher {
+     /// Starts the game: the session first (a network round trip when the token needs
+     /// renewing), then `drain` starts the process when it arrives.
+     fn start_client(&mut self, tag: String) {
++        self.cancel_account_sign_in();
+         self.client_error = None;
+         self.crash = None;
+         self.prepare_log.clear();
+@@ -1265,6 +1271,9 @@ impl Launcher {
+ 
+     /// Starts the Microsoft sign-in; Settings and the owner gate's screen show its code.
+     fn start_sign_in(&mut self) {
++        if self.starting_client.is_some() {
++            return;
++        }
+         if let Some(old) = self.sign_in.replace(SignIn::start()) {
+             old.cancel();
+         }
+@@ -1683,12 +1692,12 @@ enum PlayPress {
+     Nothing,
+ }
+ 
+-/// `owner`: whether an account here owns the game, by the keychain (`Launcher::owner`).
+-fn play_press(prepared: bool, owner: Option<bool>, busy: bool) -> PlayPress {
++/// Only Microsoft mode may prepare and download as a side effect of pressing Play.
++fn play_press(prepared: bool, owner: Option<bool>, offline_name: bool, busy: bool) -> PlayPress {
+     match (prepared, owner) {
+         _ if busy => PlayPress::Nothing,
+         (true, _) => PlayPress::Play,
+-        (false, Some(true)) => PlayPress::PrepareThenPlay,
++        (false, Some(true)) if !offline_name => PlayPress::PrepareThenPlay,
+         (false, _) => PlayPress::Nothing,
+     }
+ }
+@@ -1697,7 +1706,7 @@ fn play_press(prepared: bool, owner: Option<bool>, busy: bool) -> PlayPress {
+ /// code, a pack's Play) starts it now: only when Play would play. Never while a preparation runs:
+ /// the game would open on half-written files.
+ fn starts_now(prepared: bool, preparing: bool, running: bool) -> bool {
+-    play_press(prepared, None, preparing || running) == PlayPress::Play
++    play_press(prepared, None, false, preparing || running) == PlayPress::Play
+ }
+ 
+ /// The selected version once one has been removed: the saved choice if it is still installed,
+@@ -2470,6 +2479,7 @@ impl Launcher {
+             None => self.hero(&tag, &version, prepared, cx),
+         };
+         let running = self.client.is_some() || self.starting_client.is_some();
++        let offline_profile = self.accounts.name_arg().is_some();
+         let play_label = if running { "Running" } else { "Play" };
+         // The label clears the icon in every language ("Играть" is wider than "Play").
+         let mut play = button("play", play_label, Kind::Primary, &t)
+@@ -2489,6 +2499,7 @@ impl Launcher {
+         match play_press(
+             prepared || java.is_some(),
+             self.owner,
++            offline_profile,
+             self.preparing || running,
+         ) {
+             PlayPress::Nothing => play = disabled(play),
+@@ -2530,8 +2541,9 @@ impl Launcher {
+                     .child(play),
+             );
+ 
+-        // Not prepared: an owner can have Horizon download Minecraft from Mojang; without an
+-        // owner there is nothing to play, so signing in comes first.
++        // An offline name can prepare from an existing local install. Mojang downloads
++        // still go through the Microsoft ownership check.
++        let needs_offline_resources = offline_profile && !prepared && !self.preparing;
+         let first = (!prepared && !self.preparing)
+             .then_some(self.owner_shown())
+             .flatten();
+@@ -2539,6 +2551,10 @@ impl Launcher {
+         let no_install = self.settings.minecraft_dir.is_none();
+         let resources_value = match first {
+             _ if self.preparing => tr("Preparing…").to_string(),
++            _ if needs_offline_resources => trf(
++                "Not prepared. Horizon needs the files of your own Minecraft {version}.",
++                &[("version", &version)],
++            ),
+             Some(true) if no_install => trf(
+                 "Not prepared. Play downloads Minecraft {version} from Mojang for your account and prepares it.",
+                 &[("version", &version)],
+@@ -2572,6 +2588,36 @@ impl Launcher {
+             }));
+         }
+         let prepare = match first {
++            _ if needs_offline_resources => div()
++                .flex()
++                .gap(px(8.))
++                .child(
++                    button("prepare-offline", "From my install", Kind::Secondary, &t).on_click(
++                        cx.listener(|this, _: &ClickEvent, _, cx| {
++                            this.prepare(backend::MinecraftFrom::LocalInstall);
++                            cx.notify();
++                        }),
++                    ),
++                )
++                .child(if self.owner == Some(true) {
++                    button(
++                        "prepare-offline-download",
++                        "Download and prepare",
++                        Kind::Ghost,
++                        &t,
++                    )
++                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
++                        this.prepare(backend::MinecraftFrom::Mojang);
++                        cx.notify();
++                    }))
++                } else {
++                    button("prepare-offline-sign-in", "Sign in", Kind::Ghost, &t).on_click(
++                        cx.listener(|this, _: &ClickEvent, _, cx| {
++                            this.sign_in_to_play();
++                            cx.notify();
++                        }),
++                    )
++                }),
+             Some(true) if no_install => div().child(
+                 button(
+                     "prepare-download",
+@@ -2683,26 +2729,44 @@ impl Launcher {
+             }
+             // The top bar shows who plays; a row only when there is something to do about it:
+             // no account that owns the game (Play needs one), or offline.
+-            if self.owner_shown() == Some(false) {
++            if java.is_some() && offline_profile {
+                 rows = rows.child(index_row(
+                     5,
+                     tr("Microsoft account"),
+                     Some(
+                         div()
+-                            .child(format!("{}.", tr(account::NEEDS_OWNER)))
++                            .child(tr("Choose a Microsoft account to play a Java instance."))
+                             .into_any_element(),
+                     ),
+                     Some(
+-                        button("gate-sign-in", "Sign in", Kind::Primary, &t)
++                        button("java-accounts", "Accounts…", Kind::Secondary, &t)
+                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+-                                this.sign_in_to_play();
++                                this.go(Page::Settings);
+                                 cx.notify();
+                             }))
+                             .into_any_element(),
+                     ),
+                     &t,
+                 ));
+-            } else if self.accounts.selected().is_none() && account::client_id().is_some() {
++            } else if self.owner_shown() == Some(false) && !offline_profile {
++                rows = rows.child(index_row(
++                    5,
++                    tr("Account"),
++                    Some(div().child(tr("Choose how to play")).into_any_element()),
++                    Some(
++                        button("gate-accounts", "Accounts…", Kind::Secondary, &t)
++                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
++                                this.open_owner_screen();
++                                cx.notify();
++                            }))
++                            .into_any_element(),
++                    ),
++                    &t,
++                ));
++            } else if java.is_none()
++                && (offline_profile
++                    || self.accounts.selected().is_none() && account::client_id().is_some())
++            {
+                 rows = rows.child(index_row(
+                     5,
+                     tr("Playing offline"),
+@@ -3218,7 +3282,12 @@ impl Launcher {
+         let mono = |s: String| div().font_family(theme::MONO).child(s).into_any_element();
+         let plain = |s: &str| div().child(tr(s).to_string()).into_any_element();
+         let (accounts, n) = self.account_rows(cx);
+-        let (offline, n) = self.offline_rows(n, cx);
++        // The account chooser and Settings share the same editable nickname field.
++        let (offline, n) = if self.asking_owner() {
++            (div(), n)
++        } else {
++            self.offline_rows(n, cx)
++        };
+         let appearance = segments(
+             "appearance",
+             &[
+@@ -3610,6 +3679,9 @@ impl Launcher {
+                 actions = actions.child(
+                     button(format!("offline-{i}"), "Play offline", Kind::Ghost, &t).on_click(
+                         cx.listener(|this, _: &ClickEvent, _, cx| {
++                            if this.starting_client.is_some() {
++                                return;
++                            }
+                             let mut accounts = Accounts::load();
+                             accounts.selected = None;
+                             if accounts.save().is_ok() {
+@@ -3633,6 +3705,9 @@ impl Launcher {
+             actions = actions.child(
+                 button(format!("sign-out-{i}"), "Sign out", Kind::Ghost, &t).on_click(cx.listener(
+                     move |this, _: &ClickEvent, _, cx| {
++                        if this.starting_client.is_some() {
++                            return;
++                        }
+                         let mut accounts = Accounts::load();
+                         match accounts
+                             .remove(account::store(), &uuid)
+@@ -3688,7 +3763,7 @@ impl Launcher {
+             Some(SignInState::Done(Ok(a))) => div().child(format!("Signed in as {}.", a.name)),
+             Some(SignInState::Done(Err(e))) => div().text_color(t.danger).child(e.clone()),
+             None if self.accounts.accounts.is_empty() => div().child(tr(
+-                "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers. It also plays online servers with your name and skin.",
++                "A Microsoft account that owns Minecraft: Java Edition can join authenticated servers.",
+             )),
+             None => div().child(tr("Add another account.")),
+         };
+@@ -4670,16 +4745,35 @@ mod tests {
+     #[test]
+     fn play_prepares_first_for_an_owner() {
+         use super::{play_press, PlayPress};
+-        assert_eq!(play_press(true, Some(true), false), PlayPress::Play);
+-        assert_eq!(play_press(true, None, false), PlayPress::Play);
++        assert_eq!(play_press(true, Some(true), false, false), PlayPress::Play);
++        assert_eq!(play_press(true, None, false, false), PlayPress::Play);
+         assert_eq!(
+-            play_press(false, Some(true), false),
++            play_press(false, Some(true), false, false),
+             PlayPress::PrepareThenPlay
+         );
+-        assert_eq!(play_press(false, Some(false), false), PlayPress::Nothing);
+-        assert_eq!(play_press(false, None, false), PlayPress::Nothing);
+-        assert_eq!(play_press(false, Some(true), true), PlayPress::Nothing);
+-        assert_eq!(play_press(true, Some(true), true), PlayPress::Nothing);
++        assert_eq!(
++            play_press(false, Some(false), false, false),
++            PlayPress::Nothing
++        );
++        assert_eq!(play_press(false, None, false, false), PlayPress::Nothing);
++        assert_eq!(
++            play_press(false, Some(true), false, true),
++            PlayPress::Nothing
++        );
++        assert_eq!(
++            play_press(true, Some(true), false, true),
++            PlayPress::Nothing
++        );
++    }
++
++    #[test]
++    fn offline_name_plays_prepared_horizon_without_automatic_download() {
++        use super::{play_press, PlayPress};
++        assert_eq!(play_press(true, Some(false), true, false), PlayPress::Play);
++        assert_eq!(
++            play_press(false, Some(true), true, false),
++            PlayPress::Nothing
++        );
+     }
+ 
+     /// A server's Join (and every other shortcut) waits like Play: not while the version's
+diff --git a/launcher/src/mcp.rs b/launcher/src/mcp.rs
+index e9a665f..9e0d7ed 100644
+--- a/launcher/src/mcp.rs
++++ b/launcher/src/mcp.rs
+@@ -95,7 +95,7 @@ impl Session {
+                     cmd.arg("--server").arg(ip);
+                 }
+                 if let Some(extra) = args.get("arg").and_then(Value::as_array) {
+-                    cmd.args(extra.iter().filter_map(Value::as_str));
++                    backend::append_client_args(&mut cmd, extra.iter().filter_map(Value::as_str))?;
+                 }
+                 let client = Logged::start(Job::Client, cmd)?;
+                 // Started once its control socket answers, as horizon-ctl launch waits.
+diff --git a/launcher/src/owner_page.rs b/launcher/src/owner_page.rs
+index bc45514..a50d0c8 100644
+--- a/launcher/src/owner_page.rs
++++ b/launcher/src/owner_page.rs
+@@ -1,7 +1,5 @@
+-//! The owner gate in the window (`horizon_launcher::account::launch`): the screen that asks for a
+-//! Microsoft account that owns Minecraft: Java Edition. It covers the launcher once for players
+-//! without one (those who played offline before the gate), and again whenever Play is refused.
+-//! The sign-in runs on it, code and all.
++//! Account choice in the window: sign in with Microsoft or pick a nickname for offline Horizon.
++//! The sign-in runs here when a protected action needs it.
+ use super::*;
+ 
+ impl Launcher {
+@@ -9,7 +7,8 @@ impl Launcher {
+     /// hasn't read it yet. The data question comes first.
+     pub(crate) fn asking_owner(&self) -> bool {
+         self.owner_shown() == Some(false)
+-            && (self.owner_screen_open || !self.settings.owner_notice_seen)
++            && (self.owner_screen_open
++                || (!self.settings.owner_notice_seen && self.accounts.name_arg().is_none()))
+             && !self.asking_consent()
+             && self.opening.is_none()
+     }
+@@ -25,16 +24,27 @@ impl Launcher {
+ 
+     /// Opens the screen and starts the sign-in on it.
+     pub(crate) fn sign_in_to_play(&mut self) {
++        self.open_owner_screen();
++        if account::client_id().is_some() {
++            self.start_sign_in();
++        }
++    }
++
++    /// Opens both choices without starting a device-code sign-in.
++    pub(super) fn open_owner_screen(&mut self) {
+         self.owner_screen_open = true;
+-        self.start_sign_in();
+     }
+ 
+-    /// Closes it; it comes back with the next refused Play.
+-    fn close_owner_screen(&mut self) {
++    pub(super) fn cancel_account_sign_in(&mut self) {
+         if let Some(s) = self.sign_in.take() {
+             s.cancel();
+         }
+         self.sign_in_state = None;
++    }
++
++    /// Closes it; it comes back with the next refused Play.
++    pub(super) fn close_owner_screen(&mut self) {
++        self.cancel_account_sign_in();
+         self.owner_screen_open = false;
+         if !self.settings.owner_notice_seen {
+             self.settings.owner_notice_seen = true;
+@@ -45,19 +55,24 @@ impl Launcher {
+     pub(crate) fn owner_screen(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
+         let t = self.theme;
+         let configured = account::client_id().is_some();
++        let native = self.selected_instance().is_none_or(|i| i.java.is_none());
+         let mut body = div()
+             .flex()
+             .flex_col()
+             .gap(px(12.))
+             .p(px(28.))
+-            .child(caps(tr("Microsoft account")).text_color(t.muted))
++            .child(caps(tr("Account")).text_color(t.muted))
+             .child(
+                 text(theme::HEADING)
+                     .text_color(t.ink)
+-                    .child(format!("{}.", tr(account::NEEDS_OWNER))),
++                    .child(if native {
++                        tr("Choose how to play").to_string()
++                    } else {
++                        format!("{}.", tr(account::NEEDS_OWNER))
++                    }),
+             )
+             .child(text(theme::UI).text_color(t.muted).child(tr(
+-                "Horizon needs a Microsoft account that owns Minecraft: Java Edition, like other launchers.",
++                "A Microsoft account that owns Minecraft: Java Edition can join authenticated servers.",
+             )))
+             .child(text(theme::UI).text_color(t.muted).child(tr(
+                 "Your worlds, offline names and settings stay where they are.",
+@@ -91,6 +106,14 @@ impl Launcher {
+                 .text_color(t.ink_soft)
+                 .child(s)
+         }));
++        if native {
++            body = body
++                .child(caps(tr("Offline name")).text_color(t.muted))
++                .child(text(theme::UI).text_color(t.muted).child(tr(
++                    "Use a nickname for singleplayer and servers running in offline mode.",
++                )))
++                .child(self.offline_name_input("Play offline", cx));
++        }
+         let mut answers = div()
+             .flex()
+             .justify_end()
+@@ -125,14 +148,19 @@ impl Launcher {
+                     )
+             }
+             Some(SignInState::Starting) => answers,
+-            _ if !configured => answers,
++            _ if !configured => answers.child(disabled(button(
++                "owner-sign-in",
++                "Sign in with Microsoft",
++                Kind::Primary,
++                &t,
++            ))),
+             _ => answers.child(
+-                button("owner-sign-in", "Sign in", Kind::Primary, &t).on_click(cx.listener(
+-                    |this, _: &ClickEvent, _, cx| {
++                button("owner-sign-in", "Sign in with Microsoft", Kind::Primary, &t).on_click(
++                    cx.listener(|this, _: &ClickEvent, _, cx| {
+                         this.sign_in_to_play();
+                         cx.notify();
+-                    },
+-                )),
++                    }),
++                ),
+             ),
+         };
+         let card = plate(&t)
+diff --git a/launcher/src/switch_page.rs b/launcher/src/switch_page.rs
+index 92de676..885a301 100644
+--- a/launcher/src/switch_page.rs
++++ b/launcher/src/switch_page.rs
+@@ -22,16 +22,36 @@ impl Launcher {
+         }
+     }
+ 
+-    pub(super) fn play_as(&mut self, who: Player) {
++    pub(super) fn play_as(&mut self, who: Player) -> bool {
++        if self.starting_client.is_some() {
++            return false;
++        }
++        let offline = matches!(&who, Player::Offline(_));
++        if offline {
++            self.cancel_account_sign_in();
++        }
+         let mut accounts = Accounts::load();
+-        let done = accounts
+-            .play_as_with(account::store(), who, self.settings.dev_offline)
+-            .and_then(|()| accounts.save());
++        let done = accounts.play_as(who).and_then(|()| accounts.save());
++        self.account_menu = false;
+         match done {
+-            Ok(()) => self.accounts = accounts,
+-            Err(e) => self.sign_in_state = Some(SignInState::Done(Err(e))),
++            Ok(()) => {
++                self.accounts = accounts;
++                self.offline_name_error = None;
++                self.client_error = None;
++                if offline {
++                    self.close_owner_screen();
++                }
++                true
++            }
++            Err(error) => {
++                if offline {
++                    self.offline_name_error = Some(error);
++                } else {
++                    self.sign_in_state = Some(SignInState::Done(Err(error)));
++                }
++                false
++            }
+         }
+-        self.account_menu = false;
+     }
+ 
+     /// Everyone the player can play as, with how each signs in.
+@@ -137,11 +157,12 @@ impl Launcher {
+ 
+     fn add_offline_name(&mut self) {
+         let name = self.servers.value(Field::OfflineName).trim().to_string();
+-        if name.is_empty() {
++        if !account::valid_offline_name(&name) {
++            self.offline_name_error =
++                Some(tr("Use 3 to 16 Latin letters, digits or underscores.").to_string());
+             return;
+         }
+-        self.play_as(Player::Offline(name));
+-        if !matches!(self.sign_in_state, Some(SignInState::Done(Err(_)))) {
++        if self.play_as(Player::Offline(name)) {
+             self.servers.text(Field::OfflineName).set(String::new());
+         }
+     }
+@@ -151,6 +172,42 @@ impl Launcher {
+         self.add_offline_name();
+     }
+ 
++    pub(super) fn offline_name_input(
++        &mut self,
++        label: &'static str,
++        cx: &mut Context<Self>,
++    ) -> Div {
++        let t = self.theme;
++        div()
++            .flex()
++            .flex_col()
++            .gap(px(4.))
++            .child(
++                div()
++                    .flex()
++                    .items_center()
++                    .gap(px(8.))
++                    .child(self.field(
++                        Field::OfflineName,
++                        tr("Nickname, 3 to 16 characters"),
++                        220.,
++                        cx,
++                    ))
++                    .child(button("offline-add", label, Kind::Secondary, &t).on_click(
++                        cx.listener(|this, _: &ClickEvent, _, cx| {
++                            this.add_offline_name();
++                            cx.notify();
++                        }),
++                    )),
++            )
++            .children(self.offline_name_error.clone().map(|error| {
++                text(theme::CAPTION)
++                    .max_w(px(360.))
++                    .text_color(t.danger)
++                    .child(error)
++            }))
++    }
++
+     /// Settings' rows for the offline names, after the Microsoft accounts: each with Play as
+     /// and Forget, then a field to add one.
+     pub(super) fn offline_rows(&mut self, mut n: usize, cx: &mut Context<Self>) -> (Div, usize) {
+@@ -184,6 +241,9 @@ impl Launcher {
+             actions = actions.child(
+                 button(format!("offline-forget-{i}"), "Forget", Kind::Ghost, &t).on_click(
+                     cx.listener(move |this, _: &ClickEvent, _, cx| {
++                        if this.starting_client.is_some() {
++                            return;
++                        }
+                         let mut accounts = Accounts::load();
+                         if accounts
+                             .remove_offline(&forget, &horizon_launcher::skins::dir())
+@@ -246,19 +306,7 @@ impl Launcher {
+             ));
+         }
+         n += 1;
+-        let add = div()
+-            .flex()
+-            .items_center()
+-            .gap(px(8.))
+-            .child(self.field(Field::OfflineName, tr("A name, 3 to 16 letters"), 220., cx))
+-            .child(
+-                button("offline-add", "Add", Kind::Secondary, &t).on_click(cx.listener(
+-                    |this, _: &ClickEvent, _, cx| {
+-                        this.add_offline_name();
+-                        cx.notify();
+-                    },
+-                )),
+-            );
++        let add = self.offline_name_input("Add", cx);
+         rows = rows.child(index_row(
+             n,
+             tr("Offline name"),
+diff --git a/launcher/tests/owner_gate.rs b/launcher/tests/owner_gate.rs
+index 3a78692..43e603b 100644
+--- a/launcher/tests/owner_gate.rs
++++ b/launcher/tests/owner_gate.rs
+@@ -1,13 +1,11 @@
+-//! The owner gate from the outside: with no account that owns Minecraft: Java Edition in the
+-//! launcher, neither `horizon-launcher play` nor the MCP server's play starts the game.
++//! The account gates from the outside, with isolated launcher and game data.
+ use std::io::Write;
+ use std::path::{Path, PathBuf};
+ use std::process::{Command, Output, Stdio};
+ 
+ const REFUSED: &str = "Sign in with a Microsoft account that owns Minecraft: Java Edition to play.";
+ 
+-/// Fresh homes with one installed (not prepared) version and an offline name, as a player who
+-/// played offline before the gate has.
++/// Fresh homes with one installed (not prepared) version and a saved nickname that is not selected.
+ fn home(name: &str) -> PathBuf {
+     let root =
+         std::env::temp_dir().join(format!("horizon-owner-gate-{name}-{}", std::process::id()));
+@@ -17,22 +15,26 @@ fn home(name: &str) -> PathBuf {
+     std::fs::write(version.join(".installed"), "").unwrap();
+     std::fs::write(
+         root.join("launcher/accounts.json"),
+-        r#"{"accounts":[],"selected":null,"offline":["Builder_1"],"offline_selected":"Builder_1"}"#,
++        r#"{"accounts":[],"selected":null,"offline":["Builder_1"]}"#,
+     )
+     .unwrap();
+     root
+ }
+ 
+ fn launcher(root: &Path, args: &[&str]) -> Command {
+-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_horizon-launcher"));
++    let mut cmd = horizon_launcher::process::command(env!("CARGO_BIN_EXE_horizon-launcher"));
+     cmd.args(args)
+         .env("HORIZON_HOME", root.join("game"))
+         .env("HORIZON_LAUNCHER_HOME", root.join("launcher"))
+         .env("XDG_DATA_HOME", root.join("data"))
+         .env("XDG_CONFIG_HOME", root.join("config"))
+         .env("HORIZON_LAUNCHER_NO_SELF_UPDATE", "1")
++        .env("HORIZON_LAUNCHER_TRASH", root.join("trash"))
++        .env("HORIZON_LAUNCHER_CLIPBOARD", root.join("clipboard"))
++        .env("HORIZON_LAUNCHER_DESKTOP", root.join("desktop"))
+         .env("HORIZON_NO_AUDIO", "1")
+         .env("HORIZON_TELEMETRY_URL", "off")
++        .env_remove("HORIZON_SESSION_FILE")
+         // Memory only: the test never reads the player's keychain.
+         .env("HORIZON_NO_KEYCHAIN", "1")
+         .env("HORIZON_MSA_CLIENT_ID", "test-client");
+@@ -43,6 +45,47 @@ fn text(out: &Output) -> String {
+     String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
+ }
+ 
++fn select_offline(root: &Path, name: &str) {
++    let out = launcher(root, &["account", "offline", name])
++        .output()
++        .unwrap();
++    assert!(out.status.success(), "{}", text(&out));
++    let contents = std::fs::read_to_string(root.join("launcher/accounts.json")).unwrap();
++    let accounts: serde_json::Value = serde_json::from_str(&contents).unwrap();
++    assert_eq!(accounts["offline_selected"], name);
++    assert!(accounts["selected"].is_null());
++}
++
++fn prepared_probe(root: &Path) {
++    let version = root.join("launcher/versions/v2026.10.27.01");
++    let resources = version
++        .join(".local/horizon-client")
++        .join(horizon_core::VANILLA_VERSION);
++    let assets = resources.join("assets");
++    // Supply just the markers used by the launcher, so the test consults no Minecraft installation.
++    let mut markers = vec![
++        resources.join("horizon-resources.json"),
++        assets.join("pack.mcmeta"),
++        assets.join("minecraft/font/unifont.zip"),
++        assets.join("minecraft/sounds.json"),
++        assets.join("minecraft/textures/gui/title/background/panorama_0.png"),
++    ];
++    markers.extend(horizon_prepare::BUILT_IN_PACKS.map(|pack| assets.join(pack)));
++    for marker in markers {
++        std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
++        std::fs::write(marker, [0; 20]).unwrap();
++    }
++    let probe = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/support/account_launch_probe.rs");
++    let binary = format!("horizon-client{}", std::env::consts::EXE_SUFFIX);
++    let out = horizon_launcher::process::command("rustc")
++        .arg(probe)
++        .arg("-o")
++        .arg(version.join(binary))
++        .output()
++        .unwrap();
++    assert!(out.status.success(), "{}", text(&out));
++}
++
+ #[test]
+ fn the_cli_refuses_to_play_without_an_owner() {
+     let root = home("cli");
+@@ -87,3 +130,48 @@ fn the_mcp_server_refuses_to_play_without_an_owner() {
+     assert!(said.contains(REFUSED), "{said}");
+     let _ = std::fs::remove_dir_all(&root);
+ }
++
++#[test]
++fn selected_offline_profile_cannot_prepare_an_unprepared_version_by_playing() {
++    let root = home("offline-unprepared");
++    select_offline(&root, "Builder_2");
++    let out = launcher(&root, &["play"]).output().unwrap();
++    let said = text(&out);
++    assert!(!out.status.success(), "{said}");
++    assert!(said.contains("not prepared yet"), "{said}");
++    assert!(!root.join("game/sessions").exists());
++    let _ = std::fs::remove_dir_all(&root);
++}
++
++#[test]
++fn selected_offline_profile_launches_a_prepared_native_client_without_session() {
++    let root = home("offline-prepared");
++    select_offline(&root, "Builder_2");
++    prepared_probe(&root);
++
++    let out = launcher(
++        &root,
++        &[
++            "instance",
++            "launch",
++            "horizon",
++            "--env",
++            "HORIZON_SESSION_FILE=instance-sentinel",
++        ],
++    )
++    .output()
++    .unwrap();
++    assert!(out.status.success(), "{}", text(&out));
++
++    let out = launcher(&root, &["play"])
++        .env("HORIZON_SESSION_FILE", root.join("inherited-sentinel"))
++        .output()
++        .unwrap();
++    let said = text(&out);
++    assert!(out.status.success(), "{said}");
++    assert!(said.contains("child-name=Builder_2"), "{said}");
++    assert!(said.contains("child-session-arg=false"), "{said}");
++    assert!(said.contains("child-session-env=false"), "{said}");
++    assert!(!root.join("game/sessions").exists());
++    let _ = std::fs::remove_dir_all(&root);
++}
+diff --git a/launcher/tests/support/account_launch_probe.rs b/launcher/tests/support/account_launch_probe.rs
+new file mode 100644
+index 0000000..213bf6e
+--- /dev/null
++++ b/launcher/tests/support/account_launch_probe.rs
+@@ -0,0 +1,16 @@
++//! Stand-in for the native client. Only report whether a session was passed.
++
++fn main() {
++    let args: Vec<String> = std::env::args().skip(1).collect();
++    let name = args
++        .windows(2)
++        .find(|pair| pair[0] == "--name")
++        .map_or("", |pair| pair[1].as_str());
++    let session_arg = args
++        .iter()
++        .any(|arg| arg == "--session-file" || arg.starts_with("--session-file="));
++    let session_env = std::env::var_os("HORIZON_SESSION_FILE").is_some();
++    println!("child-name={name}");
++    println!("child-session-arg={session_arg}");
++    println!("child-session-env={session_env}");
++}
