@@ -23353,7 +23353,7 @@ index fcef41a..00e5021 100644
      fn items_patch_their_template_components() {
          let sword = br#"{"template": "minecraft:iron_sword", "components": {
 diff --git a/crates/horizon-port-pack/src/carry.rs b/crates/horizon-port-pack/src/carry.rs
-index 9e7b04f..fb00a1a 100644
+index 9e7b04f..afcf5f2 100644
 --- a/crates/horizon-port-pack/src/carry.rs
 +++ b/crates/horizon-port-pack/src/carry.rs
 @@ -75,6 +75,7 @@ pub struct Pack<'a> {
@@ -23414,7 +23414,7 @@ index 9e7b04f..fb00a1a 100644
      ("distance,persistent,waterlogged", "minecraft:oak_leaves"),
      ("stage", "minecraft:oak_sapling"),
  ];
-@@ -152,6 +187,24 @@ fn carried_block_template(id: &str, name: &str, blockstate: &Value) -> Option<&'
+@@ -152,6 +187,51 @@ fn carried_block_template(id: &str, name: &str, blockstate: &Value) -> Option<&'
      block_template(name, blockstate)
  }
  
@@ -23436,10 +23436,37 @@ index 9e7b04f..fb00a1a 100644
 +    (variants.len() == states.len()).then_some(states)
 +}
 +
++/// Create drive blocks no vanilla template fits: the creative motor faces all six ways (a
++/// carved pumpkin has no `up`/`down`); the clutch is an `axis` shaft with `powered`. Default first.
++const CREATE_EXACT: &[(&str, &[&str])] = &[
++    (
++        "creative_motor",
++        &["facing=north", "facing=down", "facing=east", "facing=south", "facing=up", "facing=west"],
++    ),
++    (
++        "clutch",
++        &[
++            "axis=y,powered=false",
++            "axis=y,powered=true",
++            "axis=x,powered=false",
++            "axis=x,powered=true",
++            "axis=z,powered=false",
++            "axis=z,powered=true",
++        ],
++    ),
++];
++
++/// `states` when the blockstate's variants are exactly those keys.
++fn exact_states(blockstate: &Value, states: &[&str]) -> Option<Vec<String>> {
++    let variants = blockstate.get("variants")?.as_object()?;
++    (variants.len() == states.len() && states.iter().all(|s| variants.contains_key(*s)))
++        .then(|| states.iter().map(|s| (*s).to_owned()).collect())
++}
++
  /// The values a blockstate file tests a property for.
  fn values(blockstate: &Value, property: &str) -> BTreeSet<String> {
      let mut out = BTreeSet::new();
-@@ -307,6 +360,25 @@ pub fn renamed_ids(v: &mut Value) -> bool {
+@@ -307,6 +387,25 @@ pub fn renamed_ids(v: &mut Value) -> bool {
      }
  }
  
@@ -23465,7 +23492,7 @@ index 9e7b04f..fb00a1a 100644
  /// A 1.21.1 advancement in 26.3's shape, in place: an `enter_block`
  /// criterion names its block as `blocks`, which 26.3 reads as a block list.
  /// 26.3 skips the old `block` field, so the criterion matched any block the
-@@ -920,12 +992,22 @@ pub fn carry(
+@@ -920,12 +1019,22 @@ pub fn carry(
                  if let Ok(v) = serde_json::from_slice(&bytes) {
                      blockstates.insert(b.to_owned(), v);
                  }
@@ -23493,7 +23520,7 @@ index 9e7b04f..fb00a1a 100644
              }
          }
          write(&dest, &bytes)?;
-@@ -986,14 +1068,27 @@ pub fn carry(
+@@ -986,14 +1095,43 @@ pub fn carry(
          let text = serde_json::to_vec_pretty(v).unwrap_or_default();
          write(&decl.join(format!("{kind}/{name}.json")), &text)
      };
@@ -23504,12 +23531,28 @@ index 9e7b04f..fb00a1a 100644
 +        write_decl("block", STOCK_PROPELLER, &json!({"template": template, "states": states}))?;
 +        report.blocks.insert(STOCK_PROPELLER.to_owned(), template.to_owned());
 +    }
++    if id == "create" {
++        for &(name, wanted) in CREATE_EXACT {
++            if let Some(states) = blockstates.get(name).and_then(|b| exact_states(b, wanted)) {
++                let template = "minecraft:stone";
++                write_decl("block", name, &json!({"template": template, "states": states}))?;
++                report.blocks.insert(name.to_owned(), template.to_owned());
++            }
++        }
++    }
      if let Some(facts) = facts {
          report.oracle = true;
          let prefix = format!("{id}:");
          let mut declared = BTreeSet::new();
 +        if report.blocks.contains_key(STOCK_PROPELLER) {
 +            declared.insert(format!("{prefix}{STOCK_PROPELLER}"));
++        }
++        if id == "create" {
++            for &(name, _) in CREATE_EXACT {
++                if report.blocks.contains_key(name) {
++                    declared.insert(format!("{prefix}{name}"));
++                }
++            }
 +        }
          for (full, block) in facts.blocks.range(prefix.clone()..) {
              let Some(b) = full.strip_prefix(&prefix) else {
@@ -23521,7 +23564,7 @@ index 9e7b04f..fb00a1a 100644
              let Some(choice) = facts.template(full, allowed) else {
                  let props: Vec<&str> = block.properties.keys().map(String::as_str).collect();
                  let why = format!(
-@@ -1104,6 +1199,9 @@ pub fn carry(
+@@ -1104,6 +1242,9 @@ pub fn carry(
          }
      } else {
          for (b, state) in &blockstates {
@@ -23531,7 +23574,7 @@ index 9e7b04f..fb00a1a 100644
              match carried_block_template(id, b, state) {
                  Some(t) => {
                      write_decl("block", b, &json!({"template": t}))?;
-@@ -1485,6 +1583,22 @@ mod tests {
+@@ -1485,6 +1626,22 @@ mod tests {
          );
      }
  
@@ -23554,10 +23597,69 @@ index 9e7b04f..fb00a1a 100644
      #[test]
      fn templates_from_blockstate_properties() {
          let door =
-@@ -1836,4 +1950,40 @@ mod tests {
+@@ -1836,4 +1993,99 @@ mod tests {
          assert!(!dir.join("evil.json").exists());
          fs::remove_dir_all(&dir).unwrap();
      }
++
++    #[test]
++    fn create_motor_and_clutch_keep_their_exact_states() {
++        use std::io::Write;
++        let dir =
++            std::env::temp_dir().join(format!("horizon-port-pack-create-{}", std::process::id()));
++        let _ = fs::remove_dir_all(&dir);
++        fs::create_dir_all(&dir).unwrap();
++        let jar = dir.join("create-6.0.10.jar");
++        let mut zip = zip::ZipWriter::new(fs::File::create(&jar).unwrap());
++        let variants = |keys: &[&str]| {
++            let map: serde_json::Map<String, Value> = keys
++                .iter()
++                .map(|k| ((*k).to_owned(), json!({"model": "create:block/x"})))
++                .collect();
++            json!({"variants": map}).to_string()
++        };
++        let motor = variants(CREATE_EXACT[0].1);
++        let clutch = variants(CREATE_EXACT[1].1);
++        let files: [(&str, &str); 3] = [
++            (
++                "META-INF/neoforge.mods.toml",
++                "license = \"MIT\"\n[[mods]]\nmodId = \"create\"\nversion = \"6.0.10\"\n",
++            ),
++            ("assets/create/blockstates/creative_motor.json", motor.as_str()),
++            ("assets/create/blockstates/clutch.json", clutch.as_str()),
++        ];
++        for (name, text) in files {
++            zip.start_file(name, zip::write::SimpleFileOptions::default())
++                .unwrap();
++            zip.write_all(text.as_bytes()).unwrap();
++        }
++        zip.finish().unwrap();
++        let info = crate::jar::read(&jar).unwrap();
++        let out = dir.join("work/mods/create");
++        let pack = Pack {
++            loaded: &|_| true,
++            mods: &|_| false,
++        };
++        let report = carry(&jar, &info, &out, None, &|_| true, &pack, &BTreeMap::new()).unwrap();
++        assert_eq!(report.blocks["creative_motor"], "minecraft:stone");
++        assert_eq!(report.blocks["clutch"], "minecraft:stone");
++        let declared = |name: &str| -> Value {
++            let path = out.join(format!("carry/data/create/horizon/block/{name}.json"));
++            serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
++        };
++        let motor_states = declared("creative_motor")["states"].clone();
++        assert_eq!(motor_states.as_array().unwrap().len(), 6);
++        assert_eq!(motor_states[0], "facing=north");
++        assert!(motor_states.as_array().unwrap().contains(&json!("facing=up")));
++        let clutch_states = declared("clutch")["states"].clone();
++        assert_eq!(clutch_states.as_array().unwrap().len(), 6);
++        assert_eq!(clutch_states[0], "axis=y,powered=false");
++        assert!(clutch_states.as_array().unwrap().contains(&json!("axis=x,powered=true")));
++        // Anything but the exact variants keeps the old template route.
++        let horizontal = json!({"variants": {"facing=north": {}, "facing=east": {}}});
++        assert_eq!(exact_states(&horizontal, CREATE_EXACT[0].1), None);
++        fs::remove_dir_all(&dir).unwrap();
++    }
 +
 +    #[test]
 +    fn extended_templates_cover_26_3_vanilla_schemas() {

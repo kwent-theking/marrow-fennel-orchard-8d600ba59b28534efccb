@@ -19,6 +19,7 @@ MOUNTS = ((0, 0, 'east'), (4, 0, 'west'), (0, 4, 'east'), (4, 4, 'west'))  # fix
 PROPELLER = 'aeronautics:andesite_propeller[facing=up,reversed=true]'  # fixture line 24
 FALL_RANGE = (0.5, 7.0)  # fixture line 158
 MIN_VERTICAL_SPEED = 0.2  # fixture lines 158 and 198
+FIXTURE_BLOCKS = 38  # 21 wool, froglight, 4 motors, 4 clutches, 4 propellers, 4 levers
 START_RISE = 4  # fixture: assembled at y 187, teleported to y 191 (lines 125 and 16)
 START_TOLERANCE = 0.1  # fixture line 142
 NETWORK_TOLERANCE = 0.24  # fixture line 91
@@ -128,11 +129,19 @@ def assemble(run, origin, powered):
     x0, y0, z0 = origin
     reply = run(*build_commands(origin, powered),
                 f'sable assemble area {x0} {y0} {z0} {x0 + 4} {y0 + 2} {z0 + 4}')  # fixture line 123
+    for refusal in ('does not accept', 'Unknown block type'):
+        if refusal in reply:
+            line = next(l for l in reply.splitlines() if refusal in l)
+            raise RuntimeError(f'The server rejected a block of the aircraft ({refusal}): {line.strip()[:300]}')
     if 'new sub-level' not in reply:  # fixture line 128
         raise RuntimeError(f'The server did not assemble the aircraft: {reply[-800:]}')
     ids = re.findall(rf'new sub-level ({UUID})', reply)
     if not ids:
         raise RuntimeError(f'The assemble reply named no sub-level UUID: {reply[-800:]}')
+    count = re.search(r'Assembled (\d+) blocks', reply[reply.rfind('Assembled'):])
+    if not count or int(count[1]) != FIXTURE_BLOCKS:  # fixture lines 109-122: the full craft
+        raise RuntimeError(f'Expected {FIXTURE_BLOCKS} assembled blocks, got '
+                           f'{count[1] if count else "none"}: {reply[-800:]}')
     ship = ids[-1].lower()
     mass = re.search(rf'mass ({NUMBER})', reply[reply.rfind('new sub-level'):])
     start = (x0 + 2.5, y0 + START_RISE, z0 + 2.5)
