@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 35
     env:
       HORIZON_BASE: dadcba5bd1b839a942b01b864ef157eb5c7070ca
-      HORIZON_PATCH_SHA256: fe5f8030cb41d79618524485fc12075a1c77d591debaf3e8d8b870f3c7b8e9e5
+      HORIZON_PATCH_SHA256: b31b788c31ec04375b8cd83d7d8ef961f470068b85dc904ef05aad9e60dbd26f
       RUSTFLAGS: '-C target-feature=+crt-static'
       CARGO_BUILD_JOBS: '2'
       HORIZON_LAUNCHER_NO_SELF_UPDATE: '1'
@@ -32,9 +32,11 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$HORIZON_BASE"
-          printf '%s  %s\n' "$HORIZON_PATCH_SHA256" '../horizon-launcher-account-modes.patch' | sha256sum --check --status
-          git apply --check ../horizon-launcher-account-modes.patch
-          git apply ../horizon-launcher-account-modes.patch
+          patch="$RUNNER_TEMP/horizon-launcher-account-modes.patch"
+          git -C .. cat-file blob HEAD:horizon-launcher-account-modes.patch >"$patch"
+          printf '%s  %s\n' "$HORIZON_PATCH_SHA256" "$patch" | sha256sum --check
+          git apply --check "$patch"
+          git apply "$patch"
           git diff --check
       - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:

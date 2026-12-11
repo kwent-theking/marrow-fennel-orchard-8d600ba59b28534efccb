@@ -735,7 +735,7 @@ index d0bc4fb..c7d2aac 100644
    "Open {link} in your browser and enter this code:": "在浏览器中打开 {link}，然后输入此代码：",
    "From my install": "使用已有安装",
 diff --git a/launcher/src/account.rs b/launcher/src/account.rs
-index 8c0d558..745d723 100644
+index 8c0d558..7a7a724 100644
 --- a/launcher/src/account.rs
 +++ b/launcher/src/account.rs
 @@ -5,9 +5,8 @@
@@ -959,16 +959,19 @@ index 8c0d558..745d723 100644
                  let mut accounts = Accounts::load();
                  accounts.add(store(), account.clone(), &secrets)?;
                  accounts.save()?;
-@@ -1248,19 +1257,52 @@ impl SignIn {
+@@ -1248,19 +1257,59 @@ impl SignIn {
          self.state.lock().unwrap().clone()
      }
      pub fn cancel(&self) {
 -        self.cancel
 -            .store(true, std::sync::atomic::Ordering::Relaxed);
 +        *self.cancel.lock().unwrap() = true;
-+    }
-+}
-+
+     }
+ }
+ 
+-/// The owner gate for the game about to start, then the selected account's session in a file
+-/// for it: the file (none: offline) and why the account plays offline this time, if it does.
+-/// `offline_without_owner`: see [`launch_for_game`].
 +/// The identity chosen when the launcher started preparing this native launch.
 +#[derive(Default)]
 +pub struct GameSession {
@@ -984,6 +987,13 @@ index 8c0d558..745d723 100644
 +        self.name.is_some()
 +    }
 +
++    /// Discard a newly issued file when the launcher cannot pass it to a child process.
++    pub fn discard_file(&self) {
++        if let Some(file) = &self.file {
++            let _ = std::fs::remove_file(file);
++        }
++    }
++
 +    pub fn apply_to(&self, cmd: &mut std::process::Command) {
 +        cmd.env_remove(SESSION_FILE_ENV);
 +        if let Some(file) = &self.file {
@@ -994,12 +1004,9 @@ index 8c0d558..745d723 100644
 +                .arg(name)
 +                .envs(self.look.iter().map(|(k, v)| (k, v)));
 +        }
-     }
- }
- 
--/// The owner gate for the game about to start, then the selected account's session in a file
--/// for it: the file (none: offline) and why the account plays offline this time, if it does.
--/// `offline_without_owner`: see [`launch_for_game`].
++    }
++}
++
 +/// Resolve the selected native identity, keeping the name and its look together.
  pub fn session_for_game(
      game_home: &Path,
@@ -1018,7 +1025,7 @@ index 8c0d558..745d723 100644
      let pass = launch_for_game(
          &Endpoints::live(),
          client_id().as_deref(),
-@@ -1268,14 +1310,19 @@ pub fn session_for_game(
+@@ -1268,14 +1317,19 @@ pub fn session_for_game(
          &mut accounts,
          offline_without_owner,
      )?;
@@ -1044,7 +1051,7 @@ index 8c0d558..745d723 100644
  }
  
  /// Who plays the real Minecraft: Java Edition (a Java instance), past the owner gate itself
-@@ -1284,13 +1331,14 @@ pub fn session_for_game(
+@@ -1284,13 +1338,14 @@ pub fn session_for_game(
  /// token on its command line, as Mojang's launcher gives it; that command is never logged.
  pub fn java_player() -> Result<crate::java_launch::Player, String> {
      let mut accounts = Accounts::load();
@@ -1060,7 +1067,7 @@ index 8c0d558..745d723 100644
      player
  }
  
-@@ -1300,6 +1348,9 @@ fn java_player_with(
+@@ -1300,6 +1355,9 @@ fn java_player_with(
      store: &dyn SecretStore,
      accounts: &mut Accounts,
  ) -> Result<crate::java_launch::Player, String> {
@@ -1239,7 +1246,7 @@ index bb4f7bd..c9dbb15 100644
      // Forgetting drops the look and the name's skin and cape files too.
      let dir = std::env::temp_dir().join(format!("horizon-accounts-{}", std::process::id()));
 diff --git a/launcher/src/backend.rs b/launcher/src/backend.rs
-index a125bef..256b6ce 100644
+index a125bef..12612e8 100644
 --- a/launcher/src/backend.rs
 +++ b/launcher/src/backend.rs
 @@ -1357,15 +1357,15 @@ fn download_for_owner(
@@ -1261,29 +1268,31 @@ index a125bef..256b6ce 100644
      download_for(pins, dir, pass, !accounts.accounts.is_empty(), fetch, log)
  }
  
-@@ -2082,9 +2082,33 @@ pub fn game_args() -> Vec<String> {
+@@ -2082,9 +2082,35 @@ pub fn game_args() -> Vec<String> {
      split_args(&Settings::load().game_args)
  }
  
 -/// Appends the player's extra game arguments, so they add to the launcher's own or override them.
 -pub fn append_game_args(cmd: &mut Command) {
 -    cmd.args(game_args());
-+/// Appends the player's extra game arguments, keeping the chosen identity owned by the launcher.
-+pub fn append_game_args(cmd: &mut Command) -> Result<(), String> {
-+    append_client_args(cmd, game_args())
-+}
-+
-+pub fn append_client_args<S: AsRef<str>>(
-+    cmd: &mut Command,
-+    args: impl IntoIterator<Item = S>,
-+) -> Result<(), String> {
-+    let args: Vec<_> = args.into_iter().collect();
++/// Reject identity overrides before a launch prepares a session.
++pub fn validate_client_args(args: &[impl AsRef<str>]) -> Result<(), String> {
 +    if args.iter().any(|arg| {
 +        let arg = arg.as_ref();
 +        arg == "--session-file" || arg.starts_with("--session-file=")
 +    }) {
 +        return Err("The launcher supplies the session for the selected account. Remove --session-file from the extra game arguments.".into());
 +    }
++    Ok(())
++}
++
++/// Appends the player's extra game arguments, keeping the chosen identity owned by the launcher.
++pub fn append_client_args<S: AsRef<str>>(
++    cmd: &mut Command,
++    args: impl IntoIterator<Item = S>,
++) -> Result<(), String> {
++    let args: Vec<_> = args.into_iter().collect();
++    validate_client_args(&args)?;
 +    let has_name = cmd.get_args().any(|arg| arg == "--name");
 +    let mut args = args.into_iter();
 +    while let Some(arg) = args.next() {
@@ -1298,7 +1307,7 @@ index a125bef..256b6ce 100644
  }
  
  pub fn client_command(tag: &str) -> Command {
-@@ -2266,26 +2290,22 @@ pub fn need_prepared(tag: &str) -> Result<(), String> {
+@@ -2266,26 +2292,27 @@ pub fn need_prepared(tag: &str) -> Result<(), String> {
      }
  }
  
@@ -1308,9 +1317,15 @@ index a125bef..256b6ce 100644
 +/// The client's command for prepared resources and the selected identity.
  pub fn client(tag: &str) -> Result<Command, String> {
 -    let (session, offline) = account::session_for_game(&game_home(), false)
++    let args = game_args();
++    validate_client_args(&args)?;
 +    let session = account::session_for_game(&game_home(), false)
          .map_err(|refused| format!("{refused} Sign in with `horizon-launcher account sign-in`."))?;
-     need_prepared(tag)?;
+-    need_prepared(tag)?;
++    if let Err(error) = need_prepared(tag) {
++        session.discard_file();
++        return Err(error);
++    }
      complete_assets(tag);
      crate::browser::horizon::before_play(&game_home());
      let mut cmd = client_command(tag);
@@ -1319,30 +1334,30 @@ index a125bef..256b6ce 100644
 -    }
 -    if let Some(e) = offline {
 +    session.apply_to(&mut cmd);
-+    if let Some(e) = session.offline {
++    if let Some(e) = &session.offline {
          eprintln!("Playing offline: {e}");
      }
      if let Some(e) = account::take_unsaved() {
          eprintln!("{e}");
      }
 -    append_game_args(&mut cmd);
-+    append_game_args(&mut cmd)?;
++    append_client_args(&mut cmd, args)?;
      Ok(cmd)
  }
  
-@@ -2851,9 +2871,8 @@ pub enum Msg {
+@@ -2851,9 +2878,8 @@ pub enum Msg {
      Keychain(Option<String>),
      /// Whether an account in the launcher owned the game at its last check (the owner gate).
      Owner(bool),
 -    /// The owner gate's answer for the game about to start: the selected account's session
 -    /// file (none = offline) and why it plays offline, if it does.
 -    Session(Result<(Option<PathBuf>, Option<String>), crate::account::NoOwner>),
-+    /// The identity selected for the native game about to start.
-+    Session(Result<crate::account::GameSession, crate::account::NoOwner>),
++    /// The selected identity and the already validated extra arguments for this native launch.
++    Session(Result<crate::account::GameSession, crate::account::NoOwner>, Vec<String>),
      /// A modpack step's line (`modpacks`).
      PackLine(String),
      /// A modpack step ended: the pack as it now is.
-@@ -3069,10 +3088,8 @@ pub struct Settings {
+@@ -3069,10 +3095,8 @@ pub struct Settings {
      /// The player has read what installing a native mod starts (`native_mods::needs_notice`).
      #[serde(default, skip_serializing_if = "std::ops::Not::not")]
      pub native_mods_noticed: bool,
@@ -1355,7 +1370,7 @@ index a125bef..256b6ce 100644
      #[serde(default, skip_serializing_if = "std::ops::Not::not")]
      pub dev_offline: bool,
  }
-@@ -3173,6 +3190,25 @@ mod tests {
+@@ -3173,6 +3197,25 @@ mod tests {
          fs::remove_dir_all(&dir).unwrap();
      }
  
@@ -1382,7 +1397,7 @@ index a125bef..256b6ce 100644
      /// account the services said owns the game: never without one, and never past the gate by
      /// the developer option (`Settings::dev_offline`), whose pass has no owner.
 diff --git a/launcher/src/cli.rs b/launcher/src/cli.rs
-index e2efb90..7dd4dc6 100644
+index e2efb90..25ffcb2 100644
 --- a/launcher/src/cli.rs
 +++ b/launcher/src/cli.rs
 @@ -111,9 +111,8 @@ enum AccountCmd {
@@ -1397,7 +1412,15 @@ index e2efb90..7dd4dc6 100644
      Offline { name: Option<String> },
      /// Forget one of your offline names; its skin and cape go with it
      ForgetOffline { name: String },
-@@ -1244,13 +1243,8 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
+@@ -1228,6 +1227,7 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
+                 after_exit(&instance, &vars);
+                 return played;
+             }
++            backend::validate_client_args(&arg)?;
+             let mut cmd = backend::client(&instance.resolve_version(version.as_deref())?)?;
+             instances::apply(&mut cmd, &instance)?;
+             if let Some(code) = join {
+@@ -1244,13 +1244,8 @@ fn execute(command: Cmd, as_json: bool) -> Result<(), String> {
              if creative {
                  cmd.arg("--creative");
              }
@@ -1412,7 +1435,16 @@ index e2efb90..7dd4dc6 100644
              let vars = instance.vars(cmd.get_program());
              cmd.envs(vars.iter().map(|(k, v)| (k, v)));
              let played = attached(horizon_launcher::launch::wrap(cmd, &instance.launch));
-@@ -1698,7 +1692,7 @@ fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
+@@ -1656,7 +1651,7 @@ fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
+                         "Playing offline as the game's own name (`account select NAME` to switch)."
+                     );
+                 }
+-                if !accounts.has_owner(account::store()) {
++                if accounts.name_arg().is_none() && !accounts.has_owner(account::store()) {
+                     println!("{}.", account::NEEDS_OWNER);
+                 }
+             }
+@@ -1698,7 +1693,7 @@ fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
                  ),
                  (None, None) => return Err(find(&accounts, &who).unwrap_err()),
              };
@@ -1421,7 +1453,7 @@ index e2efb90..7dd4dc6 100644
              accounts.save()?;
              println!("The game plays as {name}.");
          }
-@@ -1707,7 +1701,7 @@ fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
+@@ -1707,7 +1702,7 @@ fn account_command(action: AccountCmd, as_json: bool) -> Result<(), String> {
                  Some(n) => account::Player::Offline(n),
                  None => account::Player::GameName,
              };
@@ -1482,7 +1514,7 @@ index 3336a4e..500e9cf 100644
  }
  
 diff --git a/launcher/src/main.rs b/launcher/src/main.rs
-index b90d0fd..99893d7 100644
+index b90d0fd..1a07eff 100644
 --- a/launcher/src/main.rs
 +++ b/launcher/src/main.rs
 @@ -214,6 +214,7 @@ struct Launcher {
@@ -1501,8 +1533,12 @@ index b90d0fd..99893d7 100644
              keychain: None,
              owner: None,
              owner_screen_open: false,
-@@ -721,7 +723,7 @@ impl Launcher {
-                 Msg::Session(session) => {
+@@ -718,10 +720,10 @@ impl Launcher {
+                         }
+                     }
+                 }
+-                Msg::Session(session) => {
++                Msg::Session(session, args) => {
                      if let Some(tag) = self.starting_client.take() {
                          let mut cmd = backend::client_command(&tag);
 -                        let (file, offline) = match session {
@@ -1525,7 +1561,7 @@ index b90d0fd..99893d7 100644
 +                        session.apply_to(&mut cmd);
                          // Still play, offline, and say why.
 -                        if let Some(e) = offline {
-+                        if let Some(e) = session.offline {
++                        if let Some(e) = &session.offline {
                              self.client_error = Some(format!("Playing offline: {e}"));
                          } else if let Some(e) = account::take_unsaved() {
                              self.client_error = Some(e);
@@ -1539,19 +1575,43 @@ index b90d0fd..99893d7 100644
                          // A pack's Play button plays that pack; Play plays the selected instance.
                          let (profile, run) = match self.starting_pack.take() {
                              Some(work) => {
-@@ -780,7 +774,10 @@ impl Launcher {
+@@ -769,6 +763,7 @@ impl Launcher {
+                             }
+                         };
+                         if let Err(e) = profile {
++                            session.discard_file();
+                             self.client_error = Some(e);
+                             continue;
+                         }
+@@ -780,7 +775,11 @@ impl Launcher {
                          if let Some((flag, value)) = self.quick_play.take() {
                              cmd.arg(flag).arg(value);
                          }
 -                        backend::append_game_args(&mut cmd);
-+                        if let Err(error) = backend::append_game_args(&mut cmd) {
++                        if let Err(error) = backend::append_client_args(&mut cmd, args) {
++                            session.discard_file();
 +                            self.client_error = Some(error);
 +                            continue;
 +                        }
                          // Last, around every argument: the instance's pre-launch command,
                          // wrapper and variables.
                          let instance = run
-@@ -1168,6 +1165,13 @@ impl Launcher {
+@@ -800,8 +799,13 @@ impl Launcher {
+                                 self.client_run = run.map(|id| (id, Instant::now()));
+                                 self.step_aside(cx);
+                             }
+-                            Err(e) => self.client_error = Some(e),
++                            Err(e) => {
++                                session.discard_file();
++                                self.client_error = Some(e);
++                            }
+                         }
++                    } else if let Ok(session) = session {
++                        session.discard_file();
+                     }
+                 }
+                 Msg::Progress(tag, p) => {
+@@ -1168,6 +1172,13 @@ impl Launcher {
              .filter(|i| i.java.is_some())
              .cloned();
          if let Some(instance) = java {
@@ -1565,7 +1625,7 @@ index b90d0fd..99893d7 100644
              // Mojang's game: no Horizon version or preparation, only no game already running.
              // It joins a server; a friend's code and opening a world are Horizon's.
              self.joining = None;
-@@ -1197,6 +1201,7 @@ impl Launcher {
+@@ -1197,6 +1208,7 @@ impl Launcher {
      /// (downloaded the first time, their lines in the log), then `drain` starts the game when
      /// the command arrives.
      fn start_java(&mut self, instance: instances::Instance, server: Option<String>) {
@@ -1573,15 +1633,34 @@ index b90d0fd..99893d7 100644
          self.client_error = None;
          self.crash = None;
          self.prepare_log.clear();
-@@ -1243,6 +1248,7 @@ impl Launcher {
+@@ -1243,6 +1255,15 @@ impl Launcher {
      /// Starts the game: the session first (a network round trip when the token needs
      /// renewing), then `drain` starts the process when it arrives.
      fn start_client(&mut self, tag: String) {
++        let args = backend::game_args();
++        if let Err(error) = backend::validate_client_args(&args) {
++            self.client_error = Some(error);
++            self.starting_pack = None;
++            self.joining = None;
++            self.quick_play = None;
++            return;
++        }
 +        self.cancel_account_sign_in();
          self.client_error = None;
          self.crash = None;
          self.prepare_log.clear();
-@@ -1265,6 +1271,9 @@ impl Launcher {
+@@ -1259,12 +1280,19 @@ impl Launcher {
+         std::thread::spawn(move || {
+             backend::complete_assets(&tag);
+             let session = account::session_for_game(&backend::game_home(), offline_without_owner);
+-            let _ = tx.send(Msg::Session(session));
++            if let Err(std::sync::mpsc::SendError(Msg::Session(Ok(session), _))) =
++                tx.send(Msg::Session(session, args))
++            {
++                session.discard_file();
++            }
+         });
+     }
  
      /// Starts the Microsoft sign-in; Settings and the owner gate's screen show its code.
      fn start_sign_in(&mut self) {
@@ -1591,7 +1670,7 @@ index b90d0fd..99893d7 100644
          if let Some(old) = self.sign_in.replace(SignIn::start()) {
              old.cancel();
          }
-@@ -1683,12 +1692,12 @@ enum PlayPress {
+@@ -1683,12 +1711,12 @@ enum PlayPress {
      Nothing,
  }
  
@@ -1607,7 +1686,7 @@ index b90d0fd..99893d7 100644
          (false, _) => PlayPress::Nothing,
      }
  }
-@@ -1697,7 +1706,7 @@ fn play_press(prepared: bool, owner: Option<bool>, busy: bool) -> PlayPress {
+@@ -1697,7 +1725,7 @@ fn play_press(prepared: bool, owner: Option<bool>, busy: bool) -> PlayPress {
  /// code, a pack's Play) starts it now: only when Play would play. Never while a preparation runs:
  /// the game would open on half-written files.
  fn starts_now(prepared: bool, preparing: bool, running: bool) -> bool {
@@ -1616,7 +1695,7 @@ index b90d0fd..99893d7 100644
  }
  
  /// The selected version once one has been removed: the saved choice if it is still installed,
-@@ -2470,6 +2479,7 @@ impl Launcher {
+@@ -2470,6 +2498,7 @@ impl Launcher {
              None => self.hero(&tag, &version, prepared, cx),
          };
          let running = self.client.is_some() || self.starting_client.is_some();
@@ -1624,7 +1703,7 @@ index b90d0fd..99893d7 100644
          let play_label = if running { "Running" } else { "Play" };
          // The label clears the icon in every language ("Играть" is wider than "Play").
          let mut play = button("play", play_label, Kind::Primary, &t)
-@@ -2489,6 +2499,7 @@ impl Launcher {
+@@ -2489,6 +2518,7 @@ impl Launcher {
          match play_press(
              prepared || java.is_some(),
              self.owner,
@@ -1632,7 +1711,7 @@ index b90d0fd..99893d7 100644
              self.preparing || running,
          ) {
              PlayPress::Nothing => play = disabled(play),
-@@ -2530,8 +2541,9 @@ impl Launcher {
+@@ -2530,8 +2560,9 @@ impl Launcher {
                      .child(play),
              );
  
@@ -1644,7 +1723,7 @@ index b90d0fd..99893d7 100644
          let first = (!prepared && !self.preparing)
              .then_some(self.owner_shown())
              .flatten();
-@@ -2539,6 +2551,10 @@ impl Launcher {
+@@ -2539,6 +2570,10 @@ impl Launcher {
          let no_install = self.settings.minecraft_dir.is_none();
          let resources_value = match first {
              _ if self.preparing => tr("Preparing…").to_string(),
@@ -1655,7 +1734,7 @@ index b90d0fd..99893d7 100644
              Some(true) if no_install => trf(
                  "Not prepared. Play downloads Minecraft {version} from Mojang for your account and prepares it.",
                  &[("version", &version)],
-@@ -2572,6 +2588,36 @@ impl Launcher {
+@@ -2572,6 +2607,36 @@ impl Launcher {
              }));
          }
          let prepare = match first {
@@ -1692,7 +1771,7 @@ index b90d0fd..99893d7 100644
              Some(true) if no_install => div().child(
                  button(
                      "prepare-download",
-@@ -2683,26 +2729,44 @@ impl Launcher {
+@@ -2683,26 +2748,44 @@ impl Launcher {
              }
              // The top bar shows who plays; a row only when there is something to do about it:
              // no account that owns the game (Play needs one), or offline.
@@ -1710,16 +1789,14 @@ index b90d0fd..99893d7 100644
                      Some(
 -                        button("gate-sign-in", "Sign in", Kind::Primary, &t)
 +                        button("java-accounts", "Accounts…", Kind::Secondary, &t)
-                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
--                                this.sign_in_to_play();
++                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
 +                                this.go(Page::Settings);
-                                 cx.notify();
-                             }))
-                             .into_any_element(),
-                     ),
-                     &t,
-                 ));
--            } else if self.accounts.selected().is_none() && account::client_id().is_some() {
++                                cx.notify();
++                            }))
++                            .into_any_element(),
++                    ),
++                    &t,
++                ));
 +            } else if self.owner_shown() == Some(false) && !offline_profile {
 +                rows = rows.child(index_row(
 +                    5,
@@ -1727,14 +1804,16 @@ index b90d0fd..99893d7 100644
 +                    Some(div().child(tr("Choose how to play")).into_any_element()),
 +                    Some(
 +                        button("gate-accounts", "Accounts…", Kind::Secondary, &t)
-+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+-                                this.sign_in_to_play();
 +                                this.open_owner_screen();
-+                                cx.notify();
-+                            }))
-+                            .into_any_element(),
-+                    ),
-+                    &t,
-+                ));
+                                 cx.notify();
+                             }))
+                             .into_any_element(),
+                     ),
+                     &t,
+                 ));
+-            } else if self.accounts.selected().is_none() && account::client_id().is_some() {
 +            } else if java.is_none()
 +                && (offline_profile
 +                    || self.accounts.selected().is_none() && account::client_id().is_some())
@@ -1742,7 +1821,7 @@ index b90d0fd..99893d7 100644
                  rows = rows.child(index_row(
                      5,
                      tr("Playing offline"),
-@@ -3218,7 +3282,12 @@ impl Launcher {
+@@ -3218,7 +3301,12 @@ impl Launcher {
          let mono = |s: String| div().font_family(theme::MONO).child(s).into_any_element();
          let plain = |s: &str| div().child(tr(s).to_string()).into_any_element();
          let (accounts, n) = self.account_rows(cx);
@@ -1756,17 +1835,25 @@ index b90d0fd..99893d7 100644
          let appearance = segments(
              "appearance",
              &[
-@@ -3610,6 +3679,9 @@ impl Launcher {
+@@ -3608,13 +3696,12 @@ impl Launcher {
+             let mut actions = div().flex().gap(px(4.));
+             if plays {
                  actions = actions.child(
-                     button(format!("offline-{i}"), "Play offline", Kind::Ghost, &t).on_click(
+-                    button(format!("offline-{i}"), "Play offline", Kind::Ghost, &t).on_click(
++                    button(format!("offline-{i}"), "Offline name", Kind::Ghost, &t).on_click(
                          cx.listener(|this, _: &ClickEvent, _, cx| {
+-                            let mut accounts = Accounts::load();
+-                            accounts.selected = None;
+-                            if accounts.save().is_ok() {
+-                                this.accounts = accounts;
 +                            if this.starting_client.is_some() {
 +                                return;
-+                            }
-                             let mut accounts = Accounts::load();
-                             accounts.selected = None;
-                             if accounts.save().is_ok() {
-@@ -3633,6 +3705,9 @@ impl Launcher {
+                             }
++                            this.servers.focus_soon = Some(servers_page::Field::OfflineName);
+                             cx.notify();
+                         }),
+                     ),
+@@ -3633,6 +3720,9 @@ impl Launcher {
              actions = actions.child(
                  button(format!("sign-out-{i}"), "Sign out", Kind::Ghost, &t).on_click(cx.listener(
                      move |this, _: &ClickEvent, _, cx| {
@@ -1776,7 +1863,7 @@ index b90d0fd..99893d7 100644
                          let mut accounts = Accounts::load();
                          match accounts
                              .remove(account::store(), &uuid)
-@@ -3688,7 +3763,7 @@ impl Launcher {
+@@ -3688,7 +3778,7 @@ impl Launcher {
              Some(SignInState::Done(Ok(a))) => div().child(format!("Signed in as {}.", a.name)),
              Some(SignInState::Done(Err(e))) => div().text_color(t.danger).child(e.clone()),
              None if self.accounts.accounts.is_empty() => div().child(tr(
@@ -1785,7 +1872,7 @@ index b90d0fd..99893d7 100644
              )),
              None => div().child(tr("Add another account.")),
          };
-@@ -4670,16 +4745,35 @@ mod tests {
+@@ -4670,16 +4760,35 @@ mod tests {
      #[test]
      fn play_prepares_first_for_an_owner() {
          use super::{play_press, PlayPress};
@@ -1829,18 +1916,35 @@ index b90d0fd..99893d7 100644
  
      /// A server's Join (and every other shortcut) waits like Play: not while the version's
 diff --git a/launcher/src/mcp.rs b/launcher/src/mcp.rs
-index e9a665f..9e0d7ed 100644
+index e9a665f..be3e637 100644
 --- a/launcher/src/mcp.rs
 +++ b/launcher/src/mcp.rs
-@@ -95,7 +95,7 @@ impl Session {
+@@ -69,6 +69,14 @@ impl Session {
+                 if self.client.as_ref().is_some_and(|c| c.finished().is_none()) {
+                     return Err("The client is already running.".into());
+                 }
++                let extra: Vec<_> = args
++                    .get("arg")
++                    .and_then(Value::as_array)
++                    .into_iter()
++                    .flatten()
++                    .filter_map(Value::as_str)
++                    .collect();
++                backend::validate_client_args(&extra)?;
+                 let instance = match arg_str(args, "instance") {
+                     Some(name) => instances::find(name)?,
+                     None => instances::selected(),
+@@ -94,9 +102,7 @@ impl Session {
+                         .map_or_else(|_| server.to_string(), |(_, s)| s.ip);
                      cmd.arg("--server").arg(ip);
                  }
-                 if let Some(extra) = args.get("arg").and_then(Value::as_array) {
+-                if let Some(extra) = args.get("arg").and_then(Value::as_array) {
 -                    cmd.args(extra.iter().filter_map(Value::as_str));
-+                    backend::append_client_args(&mut cmd, extra.iter().filter_map(Value::as_str))?;
-                 }
+-                }
++                backend::append_client_args(&mut cmd, extra)?;
                  let client = Logged::start(Job::Client, cmd)?;
                  // Started once its control socket answers, as horizon-ctl launch waits.
+                 let deadline = std::time::Instant::now() + Duration::from_secs(120);
 diff --git a/launcher/src/owner_page.rs b/launcher/src/owner_page.rs
 index bc45514..a50d0c8 100644
 --- a/launcher/src/owner_page.rs
@@ -2103,7 +2207,7 @@ index 92de676..885a301 100644
              n,
              tr("Offline name"),
 diff --git a/launcher/tests/owner_gate.rs b/launcher/tests/owner_gate.rs
-index 3a78692..43e603b 100644
+index 3a78692..40b7024 100644
 --- a/launcher/tests/owner_gate.rs
 +++ b/launcher/tests/owner_gate.rs
 @@ -1,13 +1,11 @@
@@ -2199,10 +2303,68 @@ index 3a78692..43e603b 100644
  #[test]
  fn the_cli_refuses_to_play_without_an_owner() {
      let root = home("cli");
-@@ -87,3 +130,48 @@ fn the_mcp_server_refuses_to_play_without_an_owner() {
-     assert!(said.contains(REFUSED), "{said}");
+@@ -58,6 +101,30 @@ fn the_cli_refuses_to_play_without_an_owner() {
      let _ = std::fs::remove_dir_all(&root);
  }
+ 
++#[test]
++fn reserved_client_arguments_are_rejected_before_the_owner_gate() {
++    let root = home("reserved-session");
++    let check = |out: Output| {
++        let said = text(&out);
++        assert!(!out.status.success(), "{said}");
++        assert!(said.contains("Remove --session-file"), "{said}");
++        assert!(!said.contains(REFUSED), "{said}");
++        assert!(!root.join("game/sessions").exists());
++    };
++    check(
++        launcher(&root, &["play", "--arg", "--session-file", "--arg", "external.json"])
++            .output()
++            .unwrap(),
++    );
++    std::fs::write(
++        root.join("launcher/settings.json"),
++        r#"{"game_args":"--session-file=external.json"}"#,
++    )
++    .unwrap();
++    check(launcher(&root, &["play"]).output().unwrap());
++    let _ = std::fs::remove_dir_all(&root);
++}
++
+ #[test]
+ fn the_mcp_server_refuses_to_play_without_an_owner() {
+     let root = home("mcp");
+@@ -70,6 +137,7 @@ fn the_mcp_server_refuses_to_play_without_an_owner() {
+     let requests = [
+         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#,
+         r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"play","arguments":{}}}"#,
++        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"play","arguments":{"arg":["--session-file","external.json"]}}}"#,
+     ];
+     let mut stdin = child.stdin.take().unwrap();
+     for r in requests {
+@@ -77,13 +145,66 @@ fn the_mcp_server_refuses_to_play_without_an_owner() {
+     }
+     drop(stdin);
+     let out = child.wait_with_output().unwrap();
+-    let reply = String::from_utf8_lossy(&out.stdout)
++    let replies: Vec<_> = String::from_utf8_lossy(&out.stdout)
+         .lines()
+         .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+-        .find(|v| v["id"] == 2)
+-        .expect("a reply to play");
+-    assert_eq!(reply["result"]["isError"], true, "{reply}");
+-    let said = reply["result"]["content"][0]["text"].as_str().unwrap();
+-    assert!(said.contains(REFUSED), "{said}");
++        .collect();
++    for (id, expected) in [(2, REFUSED), (3, "Remove --session-file")] {
++        let reply = replies.iter().find(|v| v["id"] == id).expect("a reply to play");
++        assert_eq!(reply["result"]["isError"], true, "{reply}");
++        let said = reply["result"]["content"][0]["text"].as_str().unwrap();
++        assert!(said.contains(expected), "{said}");
++    }
++    assert!(!root.join("game/sessions").exists());
++    let _ = std::fs::remove_dir_all(&root);
++}
 +
 +#[test]
 +fn selected_offline_profile_cannot_prepare_an_unprepared_version_by_playing() {
@@ -2220,6 +2382,11 @@ index 3a78692..43e603b 100644
 +fn selected_offline_profile_launches_a_prepared_native_client_without_session() {
 +    let root = home("offline-prepared");
 +    select_offline(&root, "Builder_2");
++    let list = launcher(&root, &["account", "list"]).output().unwrap();
++    let listed = text(&list);
++    assert!(list.status.success(), "{listed}");
++    assert!(listed.contains("* Builder_2  offline"), "{listed}");
++    assert!(!listed.contains(REFUSED), "{listed}");
 +    prepared_probe(&root);
 +
 +    let out = launcher(
@@ -2246,8 +2413,8 @@ index 3a78692..43e603b 100644
 +    assert!(said.contains("child-session-arg=false"), "{said}");
 +    assert!(said.contains("child-session-env=false"), "{said}");
 +    assert!(!root.join("game/sessions").exists());
-+    let _ = std::fs::remove_dir_all(&root);
-+}
+     let _ = std::fs::remove_dir_all(&root);
+ }
 diff --git a/launcher/tests/support/account_launch_probe.rs b/launcher/tests/support/account_launch_probe.rs
 new file mode 100644
 index 0000000..213bf6e
