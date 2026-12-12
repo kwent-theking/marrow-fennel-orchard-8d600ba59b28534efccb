@@ -109,7 +109,7 @@ jobs:
             if [ "$status" -ne 0 ]; then
               for log in "$evidence"/*.log; do
                 echo "== $(basename "$log")"
-                grep -E '^error|^ +--> |^test .* FAILED$|panicked at|^failures:$' "$log" | cut -c1-200 | head -60 || true
+                sed -E 's/\x1b\[[0-9;]*m//g' "$log" | grep -E '^error|^ +--> |^test .* FAILED$|panicked at|^failures:$' | cut -c1-200 | head -60 || true
               done
             fi
           }
