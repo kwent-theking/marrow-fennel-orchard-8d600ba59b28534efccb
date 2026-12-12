@@ -1,4 +1,4 @@
-"""Check Horizon's native Aeronautics flight: assemble, fall, climb and turn a stock aircraft.
+"""Check flight, remote ship tracking and deck riders on Horizon's native aircraft.
 
 Mirrors tools/horizon-aero-fixture/horizon_aeronautics_flight.py (fixture line numbers below).
 The server must run with HORIZON_NATIVE_FLIGHT=1. Every number is read from the server's own
@@ -29,16 +29,21 @@ NUMBER = r'[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?'
 UUID = r'[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}'
 COMMAND_TIMEOUT = 90
 STEP_TIMEOUT = 30
+PLOT_TIMEOUT = 35
+LAND_TOLERANCE = 0.1
+RIDER_SERVER_TOLERANCE = 0.05
+RIDER_CLIENT_TOLERANCE = 0.5
+QUARTER_TURN = (0.0, -math.sqrt(0.5), 0.0, math.sqrt(0.5))
 
 
 def server_runner(ctl, console):
     """Return run(*commands) -> the server's reply text, on either side of the connection."""
-    def run(*commands):
+    def run(*commands, timeout=COMMAND_TIMEOUT):
         if console is not None:
             return console.reply(*commands)
         lines = []
         for command in commands:
-            lines.extend(ctl('command', command, timeout=COMMAND_TIMEOUT).get('chat') or [])
+            lines.extend(ctl('command', command, timeout=timeout).get('chat') or [])
         return '\n'.join(lines)
 
     return run
@@ -125,46 +130,78 @@ def fly(run, ticks):
         run('sable paused true', 'tick unfreeze')
 
 
-def assemble(run, origin, powered):
+def assemble(run, origin, powered, ships):
     x0, y0, z0 = origin
     reply = run(*build_commands(origin, powered),
                 f'sable assemble area {x0} {y0} {z0} {x0 + 4} {y0 + 2} {z0 + 4}')  # fixture line 123
+    ids = re.findall(rf'new sub-level ({UUID})', reply)
+    if ids:
+        ship = ids[-1].lower()
+        ships.append(ship)
     for refusal in ('does not accept', 'Unknown block type'):
         if refusal in reply:
             line = next(l for l in reply.splitlines() if refusal in l)
             raise RuntimeError(f'The server rejected a block of the aircraft ({refusal}): {line.strip()[:300]}')
     if 'new sub-level' not in reply:  # fixture line 128
         raise RuntimeError(f'The server did not assemble the aircraft: {reply[-800:]}')
-    ids = re.findall(rf'new sub-level ({UUID})', reply)
     if not ids:
         raise RuntimeError(f'The assemble reply named no sub-level UUID: {reply[-800:]}')
     count = re.search(r'Assembled (\d+) blocks', reply[reply.rfind('Assembled'):])
     if not count or int(count[1]) != FIXTURE_BLOCKS:  # fixture lines 109-122: the full craft
         raise RuntimeError(f'Expected {FIXTURE_BLOCKS} assembled blocks, got '
                            f'{count[1] if count else "none"}: {reply[-800:]}')
-    ship = ids[-1].lower()
     mass = re.search(rf'mass ({NUMBER})', reply[reply.rfind('new sub-level'):])
+    return ship, float(mass[1]) if mass else None
+
+
+def place_ship(run, ship, origin):
+    x0, y0, z0 = origin
     start = (x0 + 2.5, y0 + START_RISE, z0 + 2.5)
     run(f'sable forceload add {ship}', f'sable teleport {ship} {join(*start)} 0 0')  # fixture lines 124-125
-    return ship, start, float(mass[1]) if mass else None
+    return start
 
 
-def client_plot(ctl, wait, ship_sample, label):
+def guest_plot(status, ship):
+    plot_id = ship.replace('-', '')
+    return next((plot for plot in status.get('sable_plots') or [] if plot['id'] == plot_id), None)
+
+
+def complete_plot(plot):
+    return (plot.get('finalized') is True and plot.get('columns', 0) >= 1
+            and plot.get('blocks') == FIXTURE_BLOCKS and plot.get('meshes', 0) >= 1
+            and plot.get('plot_min') is not None)
+
+
+def client_plot(ctl, wait, ship_sample, label, *, ready=lambda _: True, timeout=PLOT_TIMEOUT):
     """The dedicated guest's view of the sub-level, once it matches the paused server pose."""
     matched = None
 
     def at_server_pose(status):
         nonlocal matched
-        for plot in status.get('sable_plots') or []:
-            if plot['id'] == ship_sample['id'].replace('-', '') and all(
-                    math.dist(plot[field], ship_sample['position']) < NETWORK_TOLERANCE
-                    for field in ('position', 'network_position')):
-                matched = plot
-                return True
+        plot = guest_plot(status, ship_sample['id'])
+        if plot is not None and ready(plot) and all(
+                math.dist(plot[field], ship_sample['position']) < NETWORK_TOLERANCE
+                for field in ('position', 'network_position')):
+            matched = plot
+            return True
         return False
 
-    wait(f'native-flight-client-{label}', lambda: ctl('status', timeout=8), at_server_pose, 35)
+    wait(f'native-flight-client-{label}', lambda: ctl('status', timeout=8), at_server_pose, timeout)
     return matched
+
+
+def rider_position(run, target):
+    reply = run(f'data get entity {target} Pos', timeout=STEP_TIMEOUT)
+    vector = r',\s*'.join(f'({NUMBER})[dD]?' for _ in range(3))
+    match = re.search(rf'has the following entity data:\s*\[\s*{vector}\s*\]', reply)
+    if match is None:
+        raise RuntimeError(f'No server position for {target}: {reply[-600:]}')
+    return [float(value) for value in match.groups()]
+
+
+def as_plot_coordinate(plot_min):
+    # sable.rs: plot_from_chunk takes a 16-block chunk coordinate and uses 128 chunks per plot.
+    return [(plot_min[axis] >> 11) - 10000 for axis in (0, 2)]
 
 
 def blocks_are_air(ctl, wait, run, console, positions):
@@ -191,6 +228,17 @@ def scene(ctl, wait, origin, evidence, *, console=None, check=None):
     second = (x0 + SECOND_SHIP_OFFSET, y0, z0)
     report = {'mode': 'dedicated' if online else 'integrated', 'origin': origin, 'tick_budget': TRIAL_TICKS}
     state = {}
+    ships = []
+    staging = (x0 - 1.5, y0 - 7, z0 + 2.5)
+
+    def status():
+        return ctl('status', timeout=8)
+
+    def remove_ship(ship):
+        reply = run(f'sable remove {ship}')
+        if f'Removed sub-level {ship}' not in reply:
+            raise RuntimeError(f'Could not remove ship {ship}: {reply[-600:]}')
+        ships.remove(ship)
 
     def assembly():
         run('forceload add ' + join(x0 - 8, z0 - 8, x0 + SECOND_SHIP_OFFSET + 12, z0 + 12),
@@ -198,7 +246,16 @@ def scene(ctl, wait, origin, evidence, *, console=None, check=None):
             'weather clear', 'gamerule doMobSpawning false')
         run(f'fill {x0 - 3} {y0 - 8} {z0 - 3} {x0 + SECOND_SHIP_OFFSET + 8} {y0 - 8} {z0 + 9} '
             'minecraft:smooth_stone')
-        ship, start, mass = assemble(run, origin, powered=True)
+        if online:
+            guest = status()
+            state['guest'] = guest['server']['name']
+            state['entity'] = guest['server']['entity_id']
+            state['return_position'] = guest['player']['position']
+            run(f'tp {state["guest"]} {join(*staging)}')
+            wait('native-flight-guest-nearby', status,
+                 lambda value: math.dist(value['player']['position'], staging) < 0.4, PLOT_TIMEOUT)
+        ship, mass = assemble(run, origin, powered=True, ships=ships)
+        start = place_ship(run, ship, origin)
         originals = [(x0 + 2, y0, z0 + 2), (x0, y0 + 2, z0), (x0 + 2, y0 + 1, z0 + 2)]
         gone = blocks_are_air(ctl, wait, run, console, originals)
         if not all(gone):
@@ -213,6 +270,38 @@ def scene(ctl, wait, origin, evidence, *, console=None, check=None):
         report['assembly'] = {'ship': ship, 'mass': mass, 'originals_gone': gone, 'pose': before,
                               'client': view}
         return report['assembly']
+
+    def guest_sees_ship():
+        before = state['before']
+        ship = before['id']
+        plot = client_plot(ctl, wait, before, 'complete', ready=complete_plot)
+        report['guest_sees_ship'] = {'initial': plot}
+        evidence = report['guest_sees_ship']
+        x, y, z = state['start']
+        try:
+            run(f'sable teleport {ship} {join(x + 300, y, z)} 0 0')
+            wait('native-flight-guest-stops-tracking', status,
+                 lambda value: guest_plot(value, ship) is None, 10)
+            evidence['stopped_tracking'] = True
+        finally:
+            run(f'sable teleport {ship} {join(x, y, z)} 0 0')
+        evidence['tracked_again'] = client_plot(ctl, wait, before, 'tracked-again',
+                                                ready=complete_plot, timeout=10)
+        evidence['resident'] = set_guest_residency(ship, evidence['tracked_again'])
+        entity = state['entity']
+        run(f'sable resident {entity} none')
+        wait('native-flight-guest-residency-cleared', status,
+             lambda value: value.get('sable_residency') == [], 5)
+        evidence['residency_cleared'] = True
+        return evidence
+
+    def set_guest_residency(ship, plot):
+        entity = state['entity']
+        entry = {'entity': entity, 'plot': as_plot_coordinate(plot['plot_min'])}
+        run(f'sable resident {entity} {ship}')
+        wait('native-flight-guest-resident', status,
+             lambda value: entry in (value.get('sable_residency') or []), 5)
+        return entry
 
     def fall():
         ship, before = state['ship'], state['before']
@@ -229,7 +318,8 @@ def scene(ctl, wait, origin, evidence, *, console=None, check=None):
         return report['fall']
 
     def climb():
-        ship, start, mass = assemble(run, second, powered=False)
+        ship, mass = assemble(run, second, powered=False, ships=ships)
+        start = place_ship(run, ship, second)
         state['second'] = ship
         control = sample(run, ship)
         if (math.dist(control['position'], start) > START_TOLERANCE
@@ -258,22 +348,142 @@ def scene(ctl, wait, origin, evidence, *, console=None, check=None):
         ship, start = state['ship'], state['start']
         run(f'sable teleport {ship} {join(*start)} 90 0')  # fixture line 216
         yawed = sample(run, ship)
-        quarter_turn = (0.0, -math.sqrt(0.5), 0.0, math.sqrt(0.5))  # fixture line 219
         if (math.dist(yawed['position'], start) > START_TOLERANCE
-                or not same_rotation(yawed['orientation'], quarter_turn)):
+                or not same_rotation(yawed['orientation'], QUARTER_TURN)):  # fixture line 219
             raise RuntimeError(f'The server did not yaw the aircraft by 90 degrees: {yawed}')
         view = client_plot(ctl, wait, yawed, 'yawed') if online else 'not exposed (integrated)'
         report['yaw'] = {'pose': yawed, 'client': view}
         return report['yaw']
 
+    def guest_follows():
+        initial = report['guest_sees_ship']['initial']
+        fell, climbed, yawed = (report[key] for key in ('fall', 'climb', 'yaw'))
+        falling, climbing, turning = (row['client'] for row in (fell, climbed, yawed))
+        drop = initial['network_position'][1] - falling['network_position'][1]
+        rise = climbing['network_position'][1] - climbed['start']['position'][1]
+        report['guest_follows'] = {'fall': falling, 'climb': climbing, 'yaw': turning,
+                                   'drop_blocks': drop, 'climb_blocks': rise}
+        if (not FALL_RANGE[0] <= drop <= FALL_RANGE[1]
+                or falling['linear_velocity'][1] >= -MIN_VERTICAL_SPEED):
+            raise RuntimeError(f'The guest did not see the fall: drop={drop}, plot={falling}')
+        if rise < MIN_CLIMB or climbing['linear_velocity'][1] <= MIN_VERTICAL_SPEED:
+            raise RuntimeError(f'The guest did not see the climb: rise={rise}, plot={climbing}')
+        for row, plot in ((fell, falling), (climbed, climbing), (yawed, turning)):
+            if (math.dist(plot['network_position'], row['pose']['position']) >= NETWORK_TOLERANCE
+                    or not same_rotation(plot['network_orientation'], row['pose']['orientation'])):
+                raise RuntimeError(f'The guest and server disagree on the pose: {plot} vs {row["pose"]}')
+        if not same_rotation(turning['network_orientation'], QUARTER_TURN):
+            raise RuntimeError(f'The guest did not see the quarter turn: {turning}')
+        ship, powered_ship = (row['pose']['id'] for row in (yawed, climbed))
+        resident = set_guest_residency(ship, turning)
+        remove_ship(ship)
+        wait('native-flight-guest-removal-clears-residency', status,
+             lambda value: (guest_plot(value, ship) is None
+                            and guest_plot(value, powered_ship) is not None
+                            and resident not in value['sable_residency']), 10)
+        remove_ship(powered_ship)
+        wait('native-flight-guest-ships-removed', status,
+             lambda value: not value.get('sable_plots'), 10)
+        report['guest_follows']['ships_removed'] = True
+        return report['guest_follows']
+
+    def rider_carried():
+        target = state['guest'] if online else '@s'
+        if not online:
+            state['return_position'] = status()['player']['position']
+        for ship in list(ships):
+            remove_ship(ship)
+        ship, _ = assemble(run, origin, powered=False, ships=ships)
+        centre = sample(run, ship)['position']
+        if not (x0 < centre[0] < x0 + 5 and y0 + 0.5 <= centre[1] <= y0 + 2.5
+                and z0 < centre[2] < z0 + 5):
+            raise RuntimeError(f'The assembly pivot is outside the fixture: {centre}')
+        start = place_ship(run, ship, origin)
+        before = sample(run, ship)
+        pivot = before['position']
+        if math.dist(pivot, start) > START_TOLERANCE or before['propeller_rpm'] < MIN_ROTATION_SPEED:
+            raise RuntimeError(f'The rider ship did not start at {start} spinning: {before}')
+        if online:
+            client_plot(ctl, wait, before, 'rider-ship', ready=complete_plot)
+        deck_y = pivot[1] + y0 + 1 - centre[1]
+        deck = (pivot[0] + x0 + 1.5 - centre[0], deck_y, pivot[2] + z0 + 3.5 - centre[2])
+        report['rider_carried'] = {'centre': centre, 'deck': deck, 'ship_before': before}
+        evidence = report['rider_carried']
+        log_offset = console.log.stat().st_size if online else None
+        try:
+            run(f'tp {target} {join(deck[0], deck_y + 0.3, deck[2])}')
+
+            def rider_sample():
+                server = rider_position(run, target)
+                player = status()['player']
+                return {'server': server, 'client': player['position'], 'on_ground': player['on_ground']}
+
+            landed = wait('native-flight-rider-landed', rider_sample,
+                          lambda value: (value['on_ground']
+                                         and math.dist(value['server'], deck) < LAND_TOLERANCE
+                                         and math.dist(value['client'], value['server']) < LAND_TOLERANCE),
+                          PLOT_TIMEOUT)
+            evidence['landed'] = landed
+            fly(run, TRIAL_TICKS)
+            after = sample(run, ship)
+            ship_rise = after['position'][1] - pivot[1]
+            carried = rider_sample()
+            evidence.update(ship_after=after, carried=carried, ship_rise=ship_rise)
+            a, h, c = (end - start for end, start in zip(carried['server'], landed['server']))
+            client_rise = carried['client'][1] - landed['client'][1]
+            if (ship_rise < MIN_CLIMB or abs(h - ship_rise) > RIDER_SERVER_TOLERANCE
+                    or math.hypot(a, c) >= LAND_TOLERANCE or client_rise < MIN_CLIMB
+                    or abs(client_rise - ship_rise) > RIDER_CLIENT_TOLERANCE
+                    or carried['client'][1] <= deck_y + ship_rise - RIDER_CLIENT_TOLERANCE):
+                raise RuntimeError(f'The rider did not stay on deck during the climb: {evidence}')
+
+            x, y, z = after['position']
+            a, h, c = (rider - base for rider, base in zip(carried['server'], after['position']))
+            expected = (x - c, y + h, z + a)
+            run(f'sable teleport {ship} {join(x, y, z)} 90 0')
+            turned = sample(run, ship)
+            if (math.dist(turned['position'], after['position']) > START_TOLERANCE
+                    or not same_rotation(turned['orientation'], QUARTER_TURN)):
+                raise RuntimeError(f'The rider ship did not yaw by 90 degrees: {turned}')
+            evidence.update(ship_yawed=turned, yaw_expected=expected)
+            evidence['yaw_server'] = wait('native-flight-rider-yawed', lambda: rider_position(run, target),
+                                          lambda pos: math.dist(pos, expected) <= RIDER_SERVER_TOLERANCE,
+                                          STEP_TIMEOUT)
+            # The pose jump can briefly interrupt the client's footing. The server check is authoritative.
+            evidence['yaw_client'] = status()['player']['position']
+            if online:
+                with console.log.open('rb') as log:
+                    log.seek(log_offset)
+                    lines = log.read().decode('utf-8', 'replace').splitlines()
+                refused = [line for line in lines if re.search(
+                    rf'\b{re.escape(target)} moved (?:too quickly|wrongly)!', line)]
+                evidence['movement_warnings'] = refused
+                if refused:
+                    raise RuntimeError(f'The server corrected the rider: {refused}')
+            return evidence
+        finally:
+            run(f'tp {target} {join(*staging)}', 'sable paused true', 'tick unfreeze')
+
     try:
-        for label, milestone in (('native_flight_assembly', assembly), ('native_flight_fall', fall),
-                                 ('native_flight_climb', climb), ('native_flight_yaw', yaw)):
+        milestones = [('native_flight_assembly', assembly)]
+        if online:
+            milestones.append(('native_flight_guest_sees_ship', guest_sees_ship))
+        milestones.extend((('native_flight_fall', fall), ('native_flight_climb', climb),
+                           ('native_flight_yaw', yaw)))
+        if online:
+            milestones.append(('native_flight_guest_follows', guest_follows))
+        milestones.append(('native_flight_rider_carried', rider_carried))
+        for label, milestone in milestones:
             if step(label, milestone) is None:
                 break
     finally:
+        cleanup = ['tick unfreeze', 'sable paused true']
+        if 'return_position' in state:
+            target = state.get('guest', '@s')
+            cleanup.append(f'tp {target} {join(*state["return_position"])}')
+        cleanup.extend(f'sable remove {ship}' for ship in ships)
         try:
-            run('tick unfreeze', 'sable paused true',
+            run(*cleanup,
                 f'fill {x0 - 3} {y0 - 8} {z0 - 3} {x0 + SECOND_SHIP_OFFSET + 8} {y0 - 8} {z0 + 9} '
                 'minecraft:air',
                 f'fill {x0} {y0} {z0} {x0 + SECOND_SHIP_OFFSET + 4} {y0 + 2} {z0 + 4} minecraft:air')

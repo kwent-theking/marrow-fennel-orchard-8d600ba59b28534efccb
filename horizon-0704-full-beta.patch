@@ -1793,7 +1793,7 @@ index 93815ed..c653775 100644
          }
          self.feedback(Text::tr(
 diff --git a/crates/horizon-client/src/game/control.rs b/crates/horizon-client/src/game/control.rs
-index 8e7774b..cf63c4e 100644
+index 8e7774b..90dd04b 100644
 --- a/crates/horizon-client/src/game/control.rs
 +++ b/crates/horizon-client/src/game/control.rs
 @@ -625,6 +625,9 @@ impl Game<'_> {
@@ -1815,7 +1815,7 @@ index 8e7774b..cf63c4e 100644
          status["lod"] = lod;
          let (target, sampled) = self.lod.as_ref().map_or((0, 0), |lod| lod.progress());
          status["lod"]["target_tiles"] = target.into();
-@@ -1119,12 +1124,25 @@ impl Game<'_> {
+@@ -1119,12 +1124,37 @@ impl Game<'_> {
          if let Some(remote) = self.remote.as_ref().filter(|r| !r.sublevels.is_empty()) {
              let mut plots: Vec<_> = remote.sublevels.tracked_levels().collect();
              plots.sort_unstable_by_key(|(id, _)| *id);
@@ -1840,8 +1840,20 @@ index 8e7774b..cf63c4e 100644
 +                            "linear_velocity": level.linear_velocity,
 +                            "angular_velocity": level.angular_velocity,
 +                            "plot_min": level.bounds().min,
++                            "finalized": level.finalized(),
++                            "columns": level.column_count(),
++                            "meshes": level.mesh_count(),
++                            "blocks": level.block_count(),
 +                        })
 +                    })
++                    .collect::<Vec<_>>()
++            );
++            status["sable_residency"] = json!(
++                remote
++                    .sublevels
++                    .residency()
++                    .iter()
++                    .map(|(entity, plot)| json!({"entity": entity, "plot": [plot.0, plot.1]}))
 +                    .collect::<Vec<_>>()
 +            );
          }
@@ -6861,7 +6873,7 @@ index 18af808..bd4177e 100644
          } else if let Some(b) = self.boats.iter().find(|b| b.id == id) {
              b.entity_type()
 diff --git a/crates/horizon-client/src/game/remote.rs b/crates/horizon-client/src/game/remote.rs
-index c996b59..6fe2643 100644
+index c996b59..1d24e46 100644
 --- a/crates/horizon-client/src/game/remote.rs
 +++ b/crates/horizon-client/src/game/remote.rs
 @@ -6,6 +6,7 @@
@@ -6998,7 +7010,7 @@ index c996b59..6fe2643 100644
                  // ModSync phase 1: the count is kept on the remote for the
                  // UI and diagnostics; the definitions are not applied yet.
                  Event::ModSync(count) => {
-@@ -1269,6 +1331,11 @@ impl Game<'_> {
+@@ -1269,12 +1331,22 @@ impl Game<'_> {
                          r.wheel_enabled = enabled;
                      }
                  }
@@ -7010,7 +7022,18 @@ index c996b59..6fe2643 100644
                  Event::SableNegotiated => {
                      if let Some(remote) = &mut self.remote {
                          remote.sublevels.enable();
-@@ -1456,6 +1523,8 @@ impl Game<'_> {
+                     }
+                 }
+                 Event::Sable(packet) => self.handle_sable_packet(*packet),
++                Event::SableResidency(table) => {
++                    if let Some(remote) = &mut self.remote {
++                        remote.sublevels.set_residency(table);
++                    }
++                }
+                 Event::HomeostaticTemperature(sample) => {
+                     if let Some(remote) = self.remote.as_mut() {
+                         remote.temperature = Some(sample);
+@@ -1456,6 +1528,8 @@ impl Game<'_> {
              })
              .unwrap_or_default();
          let registry = self.pack.assets.registry;
@@ -7019,7 +7042,7 @@ index c996b59..6fe2643 100644
          if let Some(r) = self.remote.as_mut() {
              let modded_767 =
                  r.session.probed.lock().unwrap().as_ref().map(|&(p, _)| p) == Some(767);
-@@ -1467,12 +1536,23 @@ impl Game<'_> {
+@@ -1467,12 +1541,23 @@ impl Game<'_> {
              if modded_767 {
                  if let Some(builtin) = super::server_states::builtin(&r.builtin) {
                      r.builtin = Arc::new(builtin);
@@ -7043,7 +7066,7 @@ index c996b59..6fe2643 100644
      }
      /// Switch to a (possibly new) dimension: a fresh client level.
      fn enter_remote_dimension(&mut self, spawn: &play::SpawnInfo, keep_world: bool) {
-@@ -2020,22 +2100,49 @@ impl Game<'_> {
+@@ -2020,22 +2105,49 @@ impl Game<'_> {
          }
          Some(t)
      }
@@ -7101,7 +7124,7 @@ index c996b59..6fe2643 100644
          };
          let mob_type = mob_type.or_else(|| self.stand_in_mob_type(kind));
          if kind == "minecraft:ender_dragon" {
-@@ -2057,6 +2164,7 @@ impl Game<'_> {
+@@ -2057,6 +2169,7 @@ impl Game<'_> {
              });
          }
          if let Some(t) = mob_type {
@@ -7109,7 +7132,7 @@ index c996b59..6fe2643 100644
              let mut mob = Mob::new(id as u32, t, at, head);
              super::remote_mob_data::client_defaults(&mut mob);
              (mob.yaw, mob.previous_yaw) = (yaw, yaw);
-@@ -2284,6 +2392,7 @@ impl Game<'_> {
+@@ -2284,6 +2397,7 @@ impl Game<'_> {
          self.turn_remote_projectile(id, rotation);
      }
      fn remove_entity(&mut self, id: i32) {
@@ -7117,7 +7140,7 @@ index c996b59..6fe2643 100644
          // Entity.setRemoved detaches every passenger, even when no empty
          // SetPassengers packet preceded the vehicle's removal. Otherwise
          // mobs and other players keep their passenger pose after it is gone.
-@@ -2318,7 +2427,7 @@ impl Game<'_> {
+@@ -2318,7 +2432,7 @@ impl Game<'_> {
          }
      }
      /// Map a menu slot to Horizon's inventory screen slot ids.
@@ -7126,7 +7149,7 @@ index c996b59..6fe2643 100644
          let s = usize::try_from(slot).ok()?;
          // A container of `n` slots, then the inventory and the hotbar.
          let slots = |n: usize| -> Option<usize> {
-@@ -2761,6 +2870,29 @@ impl Game<'_> {
+@@ -2761,6 +2875,29 @@ impl Game<'_> {
                      Err(err) => log::debug!("NeoForge menu data payload: {err}"),
                  }
              }
@@ -7156,7 +7179,7 @@ index c996b59..6fe2643 100644
              C::CustomPayload(p) if horizon_client::net::is_mod_menu_channel(&p.channel) => {
                  self.mod_menu_payload(&p.channel, &p.data);
              }
-@@ -3052,25 +3184,42 @@ impl Game<'_> {
+@@ -3052,25 +3189,42 @@ impl Game<'_> {
              }
              C::SetEntityData(p) => {
                  if let Some(remote) = self.remote.as_mut()
@@ -7211,7 +7234,7 @@ index c996b59..6fe2643 100644
                      }
                  }
                  self.sync_transporter_context();
-@@ -3726,7 +3875,9 @@ impl Game<'_> {
+@@ -3726,7 +3880,9 @@ impl Game<'_> {
                  }
                  3 => {
                      let mode = p.param as i32;
@@ -7221,7 +7244,7 @@ index c996b59..6fe2643 100644
                      if let Some(r) = self.remote.as_mut() {
                          r.game_mode = mode;
                      }
-@@ -3748,7 +3899,9 @@ impl Game<'_> {
+@@ -3748,7 +3904,9 @@ impl Game<'_> {
                  _ => {}
              },
              C::PlayerAbilities(p) => {
@@ -7231,7 +7254,7 @@ index c996b59..6fe2643 100644
                  if let Some(r) = self.remote.as_mut() {
                      r.abilities = Some(p);
                  }
-@@ -3762,11 +3915,11 @@ impl Game<'_> {
+@@ -3762,11 +3920,11 @@ impl Game<'_> {
                  }
              }
              C::ContainerSetContent(p) => {
@@ -7245,7 +7268,7 @@ index c996b59..6fe2643 100644
                  if let Some(r) = self.remote.as_mut() {
                      if p.container == 0 {
                          r.inventory_state_id = p.state;
-@@ -3815,7 +3968,7 @@ impl Game<'_> {
+@@ -3815,7 +3973,7 @@ impl Game<'_> {
              }
              C::ContainerSetSlot(p) => {
                  let active = self.remote_menu_id();
@@ -7254,7 +7277,7 @@ index c996b59..6fe2643 100644
                      return Ok(());
                  }
                  if let Some(r) = self.remote.as_mut() {
-@@ -5959,16 +6112,8 @@ impl Game<'_> {
+@@ -5959,16 +6117,8 @@ impl Game<'_> {
              out.push(packet);
          }
          // Creative inventory edits are sent slot by slot (SetCreativeModeSlot).
@@ -7273,7 +7296,7 @@ index c996b59..6fe2643 100644
          for packet in out {
              self.send(packet);
          }
-@@ -5991,6 +6136,18 @@ impl Game<'_> {
+@@ -5991,6 +6141,18 @@ impl Game<'_> {
              r.synced = stacks;
          }
      }
@@ -7292,7 +7315,7 @@ index c996b59..6fe2643 100644
      /// The slots a server packet changed since `before` are as the server has them; the
      /// others keep what was last sent, so a creative click made since still goes out.
      fn remote_synced_since(&mut self, before: &[Option<ItemStack>]) {
-@@ -6600,6 +6757,35 @@ impl Game<'_> {
+@@ -6600,6 +6762,35 @@ impl Game<'_> {
          if self.keys.contains(&KeyCode::ShiftLeft) && hands_full {
              return (InteractionResult::Pass, DryUse::default());
          }
@@ -7328,7 +7351,7 @@ index c996b59..6fe2643 100644
          if self.jukebox_takes(hit.pos, held) {
              return (InteractionResult::Success, DryUse::default());
          }
-@@ -7636,6 +7822,7 @@ impl Game<'_> {
+@@ -7636,6 +7827,7 @@ impl Game<'_> {
          self.remote_close_local();
      }
      fn remote_close_local(&mut self) {
@@ -7336,7 +7359,7 @@ index c996b59..6fe2643 100644
          self.recipe_ui.reset_screen();
          if let Some(r) = self.remote.as_mut() {
              r.menu = None;
-@@ -7732,6 +7919,9 @@ impl Game<'_> {
+@@ -7732,6 +7924,9 @@ impl Game<'_> {
      }
  
      fn remote_open_screen(&mut self, p: play::OpenScreen, extra: &[u8]) {
@@ -7346,7 +7369,7 @@ index c996b59..6fe2643 100644
          // A new RecipeBookComponent owns fresh ghost slots and an overlay,
          // even when the server replaces a menu without a close packet.
          self.recipe_ui.reset_screen();
-@@ -7807,53 +7997,22 @@ impl Game<'_> {
+@@ -7807,53 +8002,22 @@ impl Game<'_> {
              self.remote_open_merchant(p.container, title);
              return;
          }
@@ -7412,7 +7435,7 @@ index c996b59..6fe2643 100644
              r.menu_title = Some(title);
          }
          self.craft_size = if menu == "minecraft:crafting" { 3 } else { 2 };
-@@ -8237,6 +8396,29 @@ fn mark_synced(
+@@ -8237,6 +8401,29 @@ fn mark_synced(
      }
  }
  
@@ -7442,7 +7465,7 @@ index c996b59..6fe2643 100644
  /// InventoryMenu's slot for entry `i` of `creative_sync_stacks`: the hotbar is 36..=44, the
  /// main inventory 9..=35, the off hand 45 and the armour 5..=8 (head first).
  fn creative_sync_slot(i: usize) -> i16 {
-@@ -8403,6 +8585,12 @@ type DryUse = (DryChanges, Vec<DrySound>);
+@@ -8403,6 +8590,12 @@ type DryUse = (DryChanges, Vec<DrySound>);
  /// Where `BlockItem.place` on the dry level placed, and the blocks it set.
  type DryPlace = (horizon_core::position::BlockPos, DryChanges);
  
@@ -7455,7 +7478,7 @@ index c996b59..6fe2643 100644
  /// The blocks a guest's hand flips that its use predicts (and hears at once): a wooden or
  /// copper door, trapdoor or fence gate, a lever or a button. An iron door or trapdoor has
  /// no hand use.
-@@ -8867,13 +9055,32 @@ fn stand_in_mob(kind: &str) -> Option<&'static str> {
+@@ -8867,13 +9060,32 @@ fn stand_in_mob(kind: &str) -> Option<&'static str> {
  #[cfg(test)]
  mod tests {
      use super::{
@@ -7491,7 +7514,7 @@ index c996b59..6fe2643 100644
      #[test]
      fn mob_interpolation_without_a_handler_leaves_no_result() {
          let mut out = MobInterpolationInput {
-@@ -9358,6 +9565,39 @@ mod tests {
+@@ -9358,6 +9570,39 @@ mod tests {
          );
      }
  
@@ -7531,7 +7554,7 @@ index c996b59..6fe2643 100644
      #[test]
      fn generic_menu_rows_round_up_and_names_round_trip() {
          assert_eq!(generic_menu_rows(0), 0);
-@@ -9413,6 +9653,26 @@ mod tests {
+@@ -9413,6 +9658,26 @@ mod tests {
          assert_eq!(Game::menu_slot("inventory", 46), None);
      }
  
@@ -7699,6 +7722,18 @@ index 0000000..1c76846
 +        assert_eq!(items, HashSet::from(["test:working_part".to_owned()]));
 +    }
 +}
+diff --git a/crates/horizon-client/src/game/remote/sable_motion.rs b/crates/horizon-client/src/game/remote/sable_motion.rs
+index c6cdd96..ecd3a03 100644
+--- a/crates/horizon-client/src/game/remote/sable_motion.rs
++++ b/crates/horizon-client/src/game/remote/sable_motion.rs
+@@ -328,6 +328,7 @@ impl Game<'_> {
+         if !remote.sublevels.is_enabled() {
+             return Some(EntityFrameUpdate::Terrain);
+         }
++        let resident = resident || remote.sublevels.is_resident(id);
+         let tracked = remote.entities.get(&id).map_or(position, |t| t.position);
+         let (deck, same_frame) = EntityDeck::retarget(
+             remote.entity_decks.remove(&id),
 diff --git a/crates/horizon-client/src/game/remote_mob_data.rs b/crates/horizon-client/src/game/remote_mob_data.rs
 index fdfea79..9fcbf0d 100644
 --- a/crates/horizon-client/src/game/remote_mob_data.rs
@@ -7789,10 +7824,10 @@ index cf41479..4281f31 100644
          if let Some(e) = eye {
 diff --git a/crates/horizon-client/src/game/ship.rs b/crates/horizon-client/src/game/ship.rs
 new file mode 100644
-index 0000000..ea86267
+index 0000000..268db01
 --- /dev/null
 +++ b/crates/horizon-client/src/game/ship.rs
-@@ -0,0 +1,542 @@
+@@ -0,0 +1,580 @@
 +//! Native sub-level flight: the rigid-body step a server-side ship takes each tick and the
 +//! sub-level packets that show it. Pure: no game state, so the tests drive it directly.
 +use super::create_drive;
@@ -8072,7 +8107,7 @@ index 0000000..ea86267
 +    use super::*;
 +    use horizon_client::{
 +        sable::{self, plot_chunk_origin},
-+        sublevel::{SubLevelManager, encode::encode},
++        sublevel::{SubLevelManager, encode::encode, residency},
 +    };
 +    use horizon_core::geometry::{Axis, VoxelShape};
 +    use std::collections::BTreeMap;
@@ -8334,16 +8369,56 @@ index 0000000..ea86267
 +        assert!((DVec3::from(settled.position) - state.position).length() < 1e-9);
 +        assert_eq!(settled.rotation_point, rotation_point.to_array());
 +    }
++
++    #[test]
++    fn residency_follows_the_sub_level_it_names() {
++        let (_, centre) = fixture_body();
++        let plot = (3, 4);
++        let (origin_x, origin_z) = plot_chunk_origin(plot.0, plot.1).unwrap();
++        let min = [origin_x * 16 + 1024, 187, origin_z * 16 + 1024];
++        let bounds = Bounds {
++            min,
++            max: [min[0] + 4, 189, min[2] + 4],
++        };
++        let state = ShipState {
++            position: START,
++            ..ShipState::default()
++        };
++        let rotation_point = centre + DVec3::new(f64::from(min[0]), 0.0, f64::from(min[2]));
++        let id = 0xfeed_u128;
++        let mut client = SubLevelManager::default();
++        let mut deliver = |packet: &Packet| {
++            let (channel, data) = encode(packet);
++            let decoded = sable::decode(channel, &data).unwrap().expect("a sub-level packet");
++            client.handle(decoded);
++        };
++        deliver(&start_packet(id, plot, bounds, pose(&state, rotation_point), 1));
++        deliver(&Packet::Finalize(plot));
++        let mut table = residency::Residency::default();
++        table.set(41, plot);
++        table.set(42, (0, 0));
++        let sent = residency::encode(&table);
++        client.set_residency(residency::decode(&sent).unwrap());
++        assert!(client.is_resident(41));
++        assert!(!client.is_resident(42), "its sub-level is not tracked");
++        let (channel, data) = encode(&Packet::StopTracking(plot));
++        client.handle(sable::decode(channel, &data).unwrap().expect("stop"));
++        assert!(client.get(id).is_none());
++        assert!(!client.is_resident(41));
++        assert!(client.residency().plot_of(41).is_none());
++    }
 +}
 diff --git a/crates/horizon-client/src/game/ships.rs b/crates/horizon-client/src/game/ships.rs
 new file mode 100644
-index 0000000..cdb521c
+index 0000000..e80b64e
 --- /dev/null
 +++ b/crates/horizon-client/src/game/ships.rs
-@@ -0,0 +1,613 @@
+@@ -0,0 +1,721 @@
 +//! Native server-side ships, only with `HORIZON_NATIVE_FLIGHT=1` in the server's environment:
 +//! `sable assemble` moves blocks into a ship whose blocks live in a sub-level plot, and every
 +//! server tick flies the ships and shows them to the players in the level as sub-level packets.
++mod deck;
++
 +use super::{
 +    Game,
 +    create_drive::{self, DriveNode},
@@ -8356,7 +8431,12 @@ index 0000000..cdb521c
 +    collisions::SceneCollisions,
 +    lan::chunks::ChunkEncoder,
 +    sable::{Bounds, LOG_PLOT_SIZE, Packet, Plot, plot_chunk_origin, plot_from_chunk},
-+    sublevel::{SubLevelPose, encode::encode},
++    sublevel::{
++        SubLevelPose,
++        encode::encode,
++        residency::{self, Residency},
++        tracking,
++    },
 +    text::Text,
 +};
 +use horizon_core::geometry::{Direction, Vec3};
@@ -8379,7 +8459,8 @@ index 0000000..cdb521c
 +const MAX_SPAN: i32 = 64;
 +const USAGE: &str = "Native flight supports: sable assemble area x1 y1 z1 x2 y2 z2, \
 +                     sable info @l, sable teleport @l x y z [yaw [pitch]], \
-+                     sable paused [true|false], sable forceload add @l";
++                     sable paused [true|false], sable forceload add @l, sable remove @l, \
++                     sable resident <entity id> @l|none";
 +
 +/// Whether this server process flies ships (`HORIZON_NATIVE_FLIGHT=1`).
 +pub(super) fn native_flight() -> bool {
@@ -8398,6 +8479,9 @@ index 0000000..cdb521c
 +    plots_used: i32,
 +    /// `ScrollValue` of the creative motors `setblock` placed in the world, by position.
 +    motor_scroll: HashMap<[i32; 3], f32>,
++    /// Entities that stand on a ship (`sable resident`); sent to the guests that track it.
++    residency: Residency,
++    residency_dirty: bool,
 +}
 +
 +impl Ships {
@@ -8463,14 +8547,19 @@ index 0000000..cdb521c
 +    Some([x?, y?, z?])
 +}
 +
-+/// The clientbound custom payload carrying a sub-level packet.
-+fn payload(packet: &Packet) -> Vec<u8> {
-+    let (channel, data) = encode(packet);
++/// A clientbound custom payload.
++fn custom_payload(channel: &str, data: Vec<u8>) -> Vec<u8> {
 +    C::CustomPayload(CustomPayload {
 +        channel: channel.to_owned(),
 +        data,
 +    })
 +    .encode()
++}
++
++/// The clientbound custom payload carrying a sub-level packet.
++fn payload(packet: &Packet) -> Vec<u8> {
++    let (channel, data) = encode(packet);
++    custom_payload(channel, data)
 +}
 +
 +fn splitmix(seed: u64) -> u64 {
@@ -8495,6 +8584,13 @@ index 0000000..cdb521c
 +impl Ship {
 +    fn pose(&self) -> SubLevelPose {
 +        ship::pose(&self.state, self.rotation_point)
++    }
++
++    /// The hull's world box as (min, max) in x and z.
++    fn hull(&self) -> ([f64; 2], [f64; 2]) {
++        let hull = ship::world_bounds(&self.body, self.state.position, self.state.yaw);
++        let (min, max) = (hull.min_position(), hull.max_position());
++        ([min.x, min.z], [max.x, max.z])
 +    }
 +
 +    fn in_plot(&self, pos: [i32; 3]) -> bool {
@@ -8628,7 +8724,11 @@ index 0000000..cdb521c
 +    /// The server tick's ship pass: flight while the level runs and `sable paused` is off,
 +    /// then the packets every viewer needs, every tick (the clock runs while frozen).
 +    pub(super) fn tick_ships(&mut self, running: bool) {
-+        if !native_flight() || self.ships.list.is_empty() {
++        if !native_flight() {
++            return;
++        }
++        if self.ships.list.is_empty() {
++            self.update_decks();
 +            return;
 +        }
 +        if running && !self.ships.paused {
@@ -8648,50 +8748,106 @@ index 0000000..cdb521c
 +            }
 +        }
 +        self.ships.tick = self.ships.tick.wrapping_add(1);
++        self.update_decks();
 +        self.send_ships();
 +    }
 +
-+    /// Start, plot columns and Finalize to each new viewer, edited columns to the others,
-+    /// then the clock and every ship's pose to all of them.
++    /// Per ship: Start, plot columns and Finalize to each guest whose view now reaches it,
++    /// edited columns to the guests that have it, StopTracking to the ones that moved out of
++    /// reach. Then, per guest, the residency table (when it changed or the guest just started
++    /// tracking), the clock and the poses of the ships it tracks.
 +    fn send_ships(&mut self) {
 +        let Some(host) = self.lan.as_ref() else {
 +            return;
 +        };
 +        let hub = &host.hub;
 +        let tick = self.ships.tick;
-+        let entries = self
-+            .ships
-+            .list
-+            .iter()
-+            .map(|craft| ship::snapshot_entry(craft.plot, &craft.state, craft.rotation_point))
-+            .collect();
-+        let [info, snapshot] = ship::tick_packets(tick, entries).map(|packet| payload(&packet));
++        let mut started: HashSet<u32> = HashSet::new();
 +        for craft in &mut self.ships.list {
-+            craft
-+                .viewers
-+                .retain(|&conn| hub.guests.iter().any(|g| g.conn == conn && hub.here(g)));
-+        }
-+        for g in hub.guests.iter().filter(|g| hub.here(g)) {
-+            for craft in &mut self.ships.list {
-+                if craft.viewers.insert(g.conn) {
-+                    let pose = craft.pose();
-+                    let start = ship::start_packet(craft.id, craft.plot, craft.bounds, pose, tick);
-+                    g.sender.send(payload(&start));
-+                    for &column in &craft.columns {
-+                        g.sender.send(craft.column_packet(&hub.encoder, column));
-+                    }
-+                    g.sender.send(payload(&Packet::Finalize(craft.plot)));
-+                } else {
++            let (hull_min, hull_max) = craft.hull();
++            let wanted: HashSet<u32> = hub
++                .guests
++                .iter()
++                .filter(|g| hub.here(g))
++                .filter(|g| {
++                    tracking::in_reach(
++                        [g.position[0], g.position[2]],
++                        g.view_distance,
++                        hull_min,
++                        hull_max,
++                        craft.viewers.contains(&g.conn),
++                    )
++                })
++                .map(|g| g.conn)
++                .collect();
++            let change = tracking::plan(&craft.viewers, &wanted);
++            for conn in &change.stop {
++                craft.viewers.remove(conn);
++                // A guest in another level (or gone) already dropped the ship with its level.
++                if let Some(g) = hub.guests.iter().find(|g| g.conn == *conn && hub.here(g)) {
++                    g.sender.send(payload(&Packet::StopTracking(craft.plot)));
++                }
++            }
++            for g in hub.guests.iter().filter(|g| change.start.contains(&g.conn)) {
++                craft.viewers.insert(g.conn);
++                started.insert(g.conn);
++                let pose = craft.pose();
++                let start = ship::start_packet(craft.id, craft.plot, craft.bounds, pose, tick);
++                g.sender.send(payload(&start));
++                for &column in &craft.columns {
++                    g.sender.send(craft.column_packet(&hub.encoder, column));
++                }
++                g.sender.send(payload(&Packet::Finalize(craft.plot)));
++            }
++            for g in hub.guests.iter().filter(|g| craft.viewers.contains(&g.conn)) {
++                if !change.start.contains(&g.conn) {
 +                    for &column in &craft.changed {
 +                        g.sender.send(craft.column_packet(&hub.encoder, column));
 +                    }
 +                }
 +            }
-+            g.sender.send(info.clone());
-+            g.sender.send(snapshot.clone());
-+        }
-+        for craft in &mut self.ships.list {
 +            craft.changed.clear();
++        }
++        let dirty = self.ships.residency_dirty;
++        for g in hub.guests.iter().filter(|g| hub.here(g)) {
++            let tracked: Vec<&Ship> = self
++                .ships
++                .list
++                .iter()
++                .filter(|craft| craft.viewers.contains(&g.conn))
++                .collect();
++            if tracked.is_empty() {
++                continue;
++            }
++            let mine = self
++                .ships
++                .residency
++                .restricted(|plot| tracked.iter().any(|craft| craft.plot == plot));
++            if dirty || (started.contains(&g.conn) && !mine.is_empty()) {
++                g.sender
++                    .send(custom_payload(residency::CHANNEL, residency::encode(&mine)));
++            }
++            let entries = tracked
++                .iter()
++                .map(|craft| ship::snapshot_entry(craft.plot, &craft.state, craft.rotation_point))
++                .collect();
++            for packet in ship::tick_packets(tick, entries) {
++                g.sender.send(payload(&packet));
++            }
++        }
++        self.ships.residency_dirty = false;
++    }
++
++    /// StopTracking to every guest that has the ship, before it leaves the list.
++    fn stop_tracking(&self, craft: &Ship) {
++        let Some(host) = self.lan.as_ref() else {
++            return;
++        };
++        let stop = payload(&Packet::StopTracking(craft.plot));
++        for g in &host.hub.guests {
++            if craft.viewers.contains(&g.conn) && host.hub.here(g) {
++                g.sender.send(stop.clone());
++            }
 +        }
 +    }
 +
@@ -8796,6 +8952,31 @@ index 0000000..cdb521c
 +                };
 +                self.ships.paused = paused;
 +                Ok(Text::literal(format!("Sub-level physics paused: {paused}")))
++            }
++            ["remove", target] => {
++                let index = self.ships.find(target)?;
++                let craft = self.ships.list.remove(index);
++                self.stop_tracking(&craft);
++                if self.ships.residency.remove_plot(craft.plot) {
++                    self.ships.residency_dirty = true;
++                }
++                Ok(Text::literal(format!("Removed sub-level {}", uuid_string(craft.id))))
++            }
++            ["resident", entity, target] => {
++                let Ok(entity) = entity.parse::<i32>() else {
++                    return Err(Text::literal("Expected an entity id"));
++                };
++                if *target == "none" {
++                    self.ships.residency_dirty |= self.ships.residency.clear(entity);
++                    return Ok(Text::literal(format!("Entity {entity} is not resident")));
++                }
++                let index = self.ships.find(target)?;
++                let craft = &self.ships.list[index];
++                self.ships.residency_dirty |= self.ships.residency.set(entity, craft.plot);
++                Ok(Text::literal(format!(
++                    "Entity {entity} is resident on sub-level {}",
++                    uuid_string(craft.id)
++                )))
 +            }
 +            ["forceload", "add", target] => {
 +                let index = self.ships.find(target)?;
@@ -8952,6 +9133,150 @@ index 0000000..cdb521c
 +        craft.changed.insert((pos[0] >> 4, pos[2] >> 4));
 +        craft.refresh(registry);
 +        Ok(Text::tr("commands.setblock.success", &[&pos[0], &pos[1], &pos[2]]))
++    }
++}
+diff --git a/crates/horizon-client/src/game/ships/deck.rs b/crates/horizon-client/src/game/ships/deck.rs
+new file mode 100644
+index 0000000..35a7c11
+--- /dev/null
++++ b/crates/horizon-client/src/game/ships/deck.rs
+@@ -0,0 +1,138 @@
++//! Riders: the players standing on a ship's deck are carried with it. The ships' poses go to
++//! the hub every tick, which moves each rider's seat with its ship and reads the riders' moves
++//! in the ship's plot frame (`lan::deck_frame`).
++use super::{Game, Ship};
++use horizon_client::lan::deck_frame::DeckShip;
++
++impl Ship {
++    fn deck_ship(&self) -> DeckShip {
++        DeckShip {
++            id: self.id,
++            plot: self.plot,
++            bounds: self.bounds,
++            pose: self.pose(),
++        }
++    }
++}
++
++impl Game<'_> {
++    /// Hands the hub the ships at their poses this tick and carries the riders with them.
++    /// With no ships, the riders of a ship that is gone stop riding.
++    pub(super) fn update_decks(&mut self) {
++        let Some(host) = self.lan.as_mut() else {
++            return;
++        };
++        let ships = self.ships.list.iter().map(Ship::deck_ship).collect();
++        let hub = &mut host.hub;
++        let here: Vec<bool> = hub.guests.iter().map(|g| hub.here(g)).collect();
++        hub.decks.update(&mut hub.guests, &here, ships);
++    }
++}
++
++#[cfg(test)]
++mod aero_flight_tests {
++    use super::super::super::ship::{self, GRAVITY, ShipInput, ShipState};
++    use glam::DVec3;
++    use horizon_client::{
++        lan::deck_frame::{DeckFrames, DeckSeat, DeckShip, player_move_ok},
++        sable::{Bounds, plot_chunk_origin},
++    };
++    use std::f64::consts::FRAC_PI_2;
++
++    // tools/horizon-aero-fixture/horizon_aeronautics_flight.py
++    const TRIAL_TICKS: usize = 12; // line 20
++    const MIN_CLIMB: f64 = 1.0; // line 21
++    const MAX_MOVE_SQUARED: f64 = 100.0;
++
++    fn plot_corner() -> DVec3 {
++        let (x, z) = plot_chunk_origin(0, 0).expect("plot 0,0 exists");
++        DVec3::new(f64::from(x * 16 + 1024), 187.0, f64::from(z * 16 + 1024))
++    }
++
++    /// A 5 by 1 by 5 deck in plot (0, 0), as `(min corner, mass)` blocks.
++    fn deck_blocks() -> Vec<(DVec3, f64)> {
++        let corner = plot_corner();
++        (0..5)
++            .flat_map(|x| (0..5).map(move |z| (x, z)))
++            .map(|(x, z)| (corner + DVec3::new(f64::from(x), 0.0, f64::from(z)), 1.0))
++            .collect()
++    }
++
++    fn deck_ship(state: &ShipState, pivot: DVec3) -> DeckShip {
++        let corner = plot_corner();
++        let min = [corner.x as i32, corner.y as i32, corner.z as i32];
++        DeckShip {
++            id: 1,
++            plot: (0, 0),
++            bounds: Bounds {
++                min,
++                max: [min[0] + 4, min[1], min[2] + 4],
++            },
++            pose: ship::pose(state, pivot),
++        }
++    }
++
++    #[test]
++    fn a_rider_climbs_and_turns_with_the_ship_over_twelve_ticks() {
++        let (body, pivot) = ship::body_of(&deck_blocks()).expect("the deck has blocks");
++        let start = DVec3::new(83.5, 191.0, 83.5);
++        let mut state = ShipState {
++            position: start,
++            ..ShipState::default()
++        };
++        let mut frames = DeckFrames::default();
++        let local = plot_corner() + DVec3::new(4.5, 1.0, 0.5);
++        let seat = DeckSeat {
++            ship: 1,
++            local: local.to_array(),
++            world: [0.0; 3],
++        };
++        let lift = ShipInput {
++            thrust: DVec3::Y * body.mass * (GRAVITY + 0.03),
++            yaw_accel: 0.0,
++        };
++        let mut rider = start;
++        for tick in 1..=TRIAL_TICKS {
++            state = ship::ship_step(state, &body, lift, |_, motion| motion);
++            state.yaw = FRAC_PI_2 * tick as f64 / TRIAL_TICKS as f64;
++            frames.update(&mut [], &[], vec![deck_ship(&state, pivot)]);
++            let before = rider;
++            rider = DVec3::from(frames.carried(&seat).expect("the ship is known"));
++            let expected = state.position + ship::orientation(state.yaw) * (local - pivot);
++            assert!(rider.distance(expected) < 1.0e-5, "tick {tick}: {rider} vs {expected}");
++            let arm = |at: DVec3| (at - state.position).length();
++            assert!((arm(rider) - (local - pivot).length()).abs() < 1.0e-5, "tick {tick}");
++            assert!(rider.distance(before) < 5.0, "tick {tick}");
++        }
++        let climbed = state.position.y - start.y;
++        assert!(climbed >= MIN_CLIMB, "the ship climbed {climbed}");
++        let rise = rider.y - (start.y + (local - pivot).y);
++        assert!((rise - climbed).abs() < 1.0e-5, "the rider rose {rise}, the ship {climbed}");
++        // A quarter turn: the offset (a, h, c) from the pivot becomes (-c, h, a).
++        let offset = local - pivot;
++        let turned = rider - state.position;
++        assert!((turned.x + offset.z).abs() < 1.0e-5 && (turned.z - offset.x).abs() < 1.0e-5);
++    }
++
++    #[test]
++    fn a_fast_turn_does_not_make_a_standing_rider_look_like_speeding() {
++        let (_, pivot) = ship::body_of(&deck_blocks()).expect("the deck has blocks");
++        // A rider 40 blocks from the pivot on a ship turning 15 degrees a tick.
++        let local = pivot + DVec3::new(40.0, 1.0, 0.0);
++        let at = |yaw: f64| {
++            let state = ShipState {
++                position: DVec3::new(83.5, 191.0, 83.5),
++                yaw,
++                ..ShipState::default()
++            };
++            ship::pose(&state, pivot).to_world(local)
++        };
++        let swept = at(0.0).distance(at(15.0_f64.to_radians()));
++        assert!(swept * swept > MAX_MOVE_SQUARED, "{swept} blocks in the world frame");
++        assert!(player_move_ok(local.to_array(), local.to_array(), MAX_MOVE_SQUARED));
++        let walked = local + DVec3::new(0.2, 0.0, 0.0);
++        assert!(player_move_ok(local.to_array(), walked.to_array(), MAX_MOVE_SQUARED));
++        let jumped = local + DVec3::new(0.0, 0.0, 15.0);
++        assert!(!player_move_ok(local.to_array(), jumped.to_array(), MAX_MOVE_SQUARED));
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/spill.rs b/crates/horizon-client/src/game/spill.rs
@@ -13306,11 +13631,409 @@ index 3804665..dda830b 100644
      for packet in sync.registry_packets(known_pack) {
          send(c, cfg::Clientbound::RegistryData(packet))?;
      }
+diff --git a/crates/horizon-client/src/lan/deck_frame.rs b/crates/horizon-client/src/lan/deck_frame.rs
+new file mode 100644
+index 0000000..19ba3d3
+--- /dev/null
++++ b/crates/horizon-client/src/lan/deck_frame.rs
+@@ -0,0 +1,346 @@
++//! Players riding a flying ship, as the server sees them. A client standing on a deck sends
++//! its position in the ship's own plot frame; the server keeps that point as the rider's seat,
++//! turns it into a world position with the ship's pose every tick (so the rider is carried by
++//! the ship's move and yaw), and judges the rider's moves in that frame.
++use super::guest::Guest;
++use crate::{
++    sable::{Bounds, Plot, plot_from_chunk},
++    sublevel::SubLevelPose,
++};
++use glam::DVec3;
++
++/// Blocks past the ship's blocks a rider may be, sideways.
++const MARGIN_SIDE: f64 = 3.0;
++/// Blocks above the ship's top a rider may be (a jump, a ladder).
++const MARGIN_UP: f64 = 4.0;
++/// Blocks below the ship's bottom a rider may be.
++const MARGIN_DOWN: f64 = 2.0;
++
++/// A ship a player may stand on, at its current pose.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct DeckShip {
++    pub id: u128,
++    pub plot: Plot,
++    /// The ship's blocks in plot coordinates, inclusive.
++    pub bounds: Bounds,
++    pub pose: SubLevelPose,
++}
++
++impl DeckShip {
++    /// The world position of a point in the ship's plot frame.
++    pub fn to_world(&self, local: [f64; 3]) -> [f64; 3] {
++        self.pose.to_world(DVec3::from(local)).to_array()
++    }
++
++    /// The point in the ship's plot frame at a world position.
++    pub fn to_local(&self, world: [f64; 3]) -> [f64; 3] {
++        let offset = DVec3::from(world) - DVec3::from(self.pose.position);
++        let turned = self.pose.orientation().inverse() * offset;
++        (DVec3::from(self.pose.rotation_point) + turned).to_array()
++    }
++
++    /// Whether a point in the plot frame is on or near the ship's blocks.
++    pub fn contains(&self, local: [f64; 3]) -> bool {
++        (0..3).all(|axis| {
++            let (side_low, side_high) = match axis {
++                1 => (MARGIN_DOWN, MARGIN_UP),
++                _ => (MARGIN_SIDE, MARGIN_SIDE),
++            };
++            let low = f64::from(self.bounds.min[axis]) - side_low;
++            let high = f64::from(self.bounds.max[axis]) + 1.0 + side_high;
++            (low..=high).contains(&local[axis])
++        })
++    }
++}
++
++/// Where a rider is: a ship, a point in its plot frame and that point's world position.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct DeckSeat {
++    pub ship: u128,
++    pub local: [f64; 3],
++    pub world: [f64; 3],
++}
++
++/// A move packet's position, read against the ships.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub enum Wire {
++    /// Ordinary world coordinates.
++    World,
++    /// A point in a ship's plot, on or near its blocks.
++    Ship(Ride),
++    /// A plot point no rider can be at: no such ship, or far from its blocks.
++    Refused,
++}
++
++/// A move made in a ship's frame.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct Ride {
++    pub seat: DeckSeat,
++    /// Where the move began, in the ship's plot frame at its current pose.
++    pub from_local: [f64; 3],
++}
++
++/// The ships of the level in place, and the players riding them.
++#[derive(Default)]
++pub struct DeckFrames {
++    ships: Vec<DeckShip>,
++}
++
++impl DeckFrames {
++    pub fn is_empty(&self) -> bool {
++        self.ships.is_empty()
++    }
++
++    pub fn ship(&self, id: u128) -> Option<&DeckShip> {
++        self.ships.iter().find(|ship| ship.id == id)
++    }
++
++    fn ship_at(&self, wire: [f64; 3]) -> Option<(Plot, Option<&DeckShip>)> {
++        let plot = plot_from_chunk((wire[0].floor() as i32) >> 4, (wire[2].floor() as i32) >> 4)?;
++        Some((plot, self.ships.iter().find(|ship| ship.plot == plot)))
++    }
++
++    /// Reads a move packet's position. With no ships every position is a world one.
++    /// `first_good` is the player's world position when the tick's packets began.
++    pub fn classify(&self, wire: [f64; 3], first_good: [f64; 3]) -> Wire {
++        if self.is_empty() {
++            return Wire::World;
++        }
++        let Some((_, ship)) = self.ship_at(wire) else {
++            return Wire::World;
++        };
++        let Some(ship) = ship.filter(|ship| ship.contains(wire)) else {
++            return Wire::Refused;
++        };
++        Wire::Ship(Ride {
++            seat: DeckSeat {
++                ship: ship.id,
++                local: wire,
++                world: ship.to_world(wire),
++            },
++            from_local: ship.to_local(first_good),
++        })
++    }
++
++    /// The world position of a move packet's position, when it is a point of a ship's plot.
++    pub fn world_of(&self, wire: [f64; 3]) -> Option<[f64; 3]> {
++        let (_, ship) = self.ship_at(wire)?;
++        ship.map(|ship| ship.to_world(wire))
++    }
++
++    /// Where a seat is in the world now.
++    pub fn carried(&self, seat: &DeckSeat) -> Option<[f64; 3]> {
++        self.ship(seat.ship).map(|ship| ship.to_world(seat.local))
++    }
++
++    /// Takes the level's ships at their poses this tick and carries every rider in the level
++    /// (`here[i]` for `guests[i]`) to its seat's new world position. A rider whose ship is gone,
++    /// or who was moved by anything else since it last moved, stops riding.
++    pub fn update(&mut self, guests: &mut [Guest], here: &[bool], ships: Vec<DeckShip>) {
++        self.ships = ships;
++        for (guest, &here) in guests.iter_mut().zip(here) {
++            let Some(seat) = guest.deck else {
++                continue;
++            };
++            if !here {
++                continue;
++            }
++            match self.carried(&seat) {
++                Some(world) if guest.position == seat.world => {
++                    guest.position = world;
++                    guest.moved = true;
++                    guest.deck = Some(DeckSeat { world, ..seat });
++                }
++                _ => guest.deck = None,
++            }
++        }
++    }
++}
++
++/// Whether a rider's move from `from` to `to`, both in the ship's plot frame, is one a player
++/// can make: finite, and no longer than `limit_squared` blocks squared. The ship's own travel
++/// is not part of it, so a fast ship does not make a standing rider look like a cheater.
++pub fn player_move_ok(from: [f64; 3], to: [f64; 3], limit_squared: f64) -> bool {
++    let moved: f64 = (0..3).map(|axis| (to[axis] - from[axis]).powi(2)).sum();
++    moved.is_finite() && moved <= limit_squared
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::{
++        lan::{Joined, PlayerSender},
++        sable::plot_chunk_origin,
++    };
++    use horizon_protocol::packets::configuration::ClientInformation;
++    use std::sync::{Arc, atomic::AtomicI32, mpsc};
++
++    const MAX_MOVE_SQUARED: f64 = 100.0;
++
++    fn plot_corner() -> [f64; 3] {
++        let (x, z) = plot_chunk_origin(0, 0).expect("plot 0,0 exists");
++        [f64::from(x * 16 + 1024), 187.0, f64::from(z * 16 + 1024)]
++    }
++
++    /// A 5 by 1 by 5 deck at the start of plot (0, 0), pivot in its middle.
++    fn deck(position: [f64; 3], yaw_degrees: f64) -> DeckShip {
++        let [x, y, z] = plot_corner();
++        let min = [x as i32, y as i32, z as i32];
++        let rotation = glam::DQuat::from_rotation_y(-yaw_degrees.to_radians());
++        DeckShip {
++            id: 7,
++            plot: (0, 0),
++            bounds: Bounds {
++                min,
++                max: [min[0] + 4, min[1], min[2] + 4],
++            },
++            pose: SubLevelPose {
++                position,
++                rotation: rotation.to_array().map(|v| v as f32),
++                rotation_point: [x + 2.5, y + 0.5, z + 2.5],
++            },
++        }
++    }
++
++    fn guest_at(position: [f64; 3]) -> Guest {
++        let (tx, _rx) = mpsc::channel();
++        Guest::new(
++            Joined {
++                conn: 0,
++                uuid: 0,
++                name: "rider".into(),
++                properties: Vec::new(),
++                info: ClientInformation::new(8),
++                brand: String::new(),
++                sender: PlayerSender::new(tx, Arc::new(std::sync::atomic::AtomicUsize::new(0))),
++                latency: Arc::new(AtomicI32::new(0)),
++                address: "127.0.0.1:1".parse().unwrap(),
++            },
++            1,
++            position,
++            10,
++        )
++    }
++
++    fn seated(ship: &DeckShip, offset: [f64; 3]) -> DeckSeat {
++        let [x, y, z] = plot_corner();
++        let local = [x + offset[0], y + offset[1], z + offset[2]];
++        DeckSeat {
++            ship: ship.id,
++            local,
++            world: ship.to_world(local),
++        }
++    }
++
++    fn close(a: [f64; 3], b: [f64; 3], tolerance: f64) {
++        let apart = DVec3::from(a).distance(DVec3::from(b));
++        assert!(apart <= tolerance, "{a:?} is {apart} from {b:?}");
++    }
++
++    #[test]
++    fn plot_and_world_frames_round_trip_under_yaw() {
++        let ship = deck([83.5, 191.5, 83.5], 90.0);
++        let [x, y, z] = plot_corner();
++        let points = [
++            [x + 0.5, y + 1.0, z + 4.5],
++            [x + 2.5, y + 0.5, z + 2.5],
++            [x + 4.0, y + 3.0, z],
++        ];
++        for local in points {
++            close(ship.to_local(ship.to_world(local)), local, 1.0e-6);
++        }
++        // The pivot stays where the pose puts it, whatever the turn.
++        close(ship.to_world([x + 2.5, y + 0.5, z + 2.5]), [83.5, 191.5, 83.5], 1.0e-9);
++        // A quarter turn: the deck's +x side now faces the world's +z.
++        let east = ship.to_world([x + 3.5, y + 0.5, z + 2.5]);
++        close(east, [83.5, 191.5, 84.5], 1.0e-6);
++    }
++
++    #[test]
++    fn a_rider_is_carried_through_a_climb_and_a_quarter_turn_in_twelve_ticks() {
++        let mut frames = DeckFrames::default();
++        let mut guests = vec![guest_at([0.0; 3])];
++        let start = deck([83.5, 191.5, 83.5], 0.0);
++        let seat = seated(&start, [4.5, 1.0, 0.5]);
++        guests[0].position = seat.world;
++        guests[0].deck = Some(seat);
++        let before = DVec3::from(seat.world);
++        for tick in 1..=12 {
++            let t = f64::from(tick) / 12.0;
++            let ship = deck([83.5, 191.5 + 2.4 * t, 83.5], 90.0 * t);
++            frames.update(&mut guests, &[true], vec![ship]);
++            let expected = ship.to_world(seat.local);
++            close(guests[0].position, expected, 1.0e-9);
++            // Rigid: the rider keeps its distance from the pivot and its height above it.
++            let pivot = DVec3::from(ship.pose.position);
++            let offset = DVec3::from(guests[0].position) - pivot;
++            let first = before - DVec3::new(83.5, 191.5, 83.5);
++            assert!((offset.length() - first.length()).abs() < 1.0e-9, "tick {tick}");
++            assert!((offset.y - first.y).abs() < 1.0e-9, "tick {tick}");
++        }
++        let rider = DVec3::from(guests[0].position);
++        // Two east and two north of the pivot, half a block up: a quarter turn puts the rider
++        // two east and two south of it, and the climb adds 2.4.
++        close(rider.to_array(), [85.5, 191.5 + 2.4 + 0.5, 85.5], 1.0e-6);
++        assert!(rider.y - before.y > 2.39, "the rider rose with the ship");
++        assert_eq!(guests[0].deck.map(|s| s.world), Some(guests[0].position));
++    }
++
++    #[test]
++    fn a_rider_moved_by_anything_else_or_left_without_its_ship_stops_riding() {
++        let mut frames = DeckFrames::default();
++        let ship = deck([83.5, 191.5, 83.5], 0.0);
++        let seat = seated(&ship, [1.5, 1.0, 1.5]);
++        let mut guests = vec![guest_at(seat.world), guest_at(seat.world), guest_at(seat.world)];
++        for guest in &mut guests {
++            guest.deck = Some(seat);
++        }
++        guests[0].position[0] += 5.0;
++        frames.update(&mut guests, &[true, true, false], vec![ship]);
++        assert_eq!(guests[0].deck, None, "teleported away");
++        assert_eq!(guests[1].deck, Some(seat), "still on the deck");
++        assert_eq!(guests[2].deck, Some(seat), "another level's rider is left alone");
++        frames.update(&mut guests, &[true, true, true], Vec::new());
++        assert_eq!(guests[1].deck, None, "the ship is gone");
++    }
++
++    #[test]
++    fn deck_walking_is_accepted_in_the_ship_frame_and_cheating_is_not() {
++        let mut frames = DeckFrames::default();
++        let mut guests = vec![guest_at([0.0; 3])];
++        let [x, y, z] = plot_corner();
++        let mut local = [x + 0.5, y + 1.0, z + 0.5];
++        guests[0].position = deck([83.5, 191.5, 83.5], 0.0).to_world(local);
++        guests[0].deck = Some(seated(&deck([83.5, 191.5, 83.5], 0.0), [0.5, 1.0, 0.5]));
++        for tick in 1..=12 {
++            let t = f64::from(tick) / 12.0;
++            // The ship turns fast and climbs while the rider walks 0.2 blocks a tick along it.
++            let ship = deck([83.5, 191.5 + 2.4 * t, 83.5], 90.0 * t);
++            frames.update(&mut guests, &[true], vec![ship]);
++            let first_good = guests[0].position;
++            local[0] += 0.2;
++            let Wire::Ship(ride) = frames.classify(local, first_good) else {
++                panic!("tick {tick}: the rider's step is on the deck");
++            };
++            assert!(player_move_ok(ride.from_local, local, MAX_MOVE_SQUARED), "tick {tick}");
++            close(ride.seat.world, ship.to_world(local), 1.0e-9);
++            guests[0].position = ride.seat.world;
++            guests[0].deck = Some(ride.seat);
++        }
++        let ship = deck([83.5, 193.9, 83.5], 90.0);
++        let first_good = guests[0].position;
++        // A real cheat: 15 blocks along the deck in one packet.
++        let far = [local[0] + 15.0, local[1], local[2]];
++        assert!(!player_move_ok(ship.to_local(first_good), far, MAX_MOVE_SQUARED));
++        assert!(!player_move_ok(local, [f64::NAN; 3], MAX_MOVE_SQUARED));
++        // A plot point far from the blocks, and a plot with no ship, are refused.
++        assert_eq!(frames.classify([x + 90.0, y, z], first_good), Wire::Refused);
++        let other = plot_chunk_origin(1, 0).expect("plot 1,0 exists");
++        let elsewhere = [f64::from(other.0 * 16 + 1024), y, f64::from(other.1 * 16 + 1024)];
++        assert_eq!(frames.classify(elsewhere, first_good), Wire::Refused);
++        // World coordinates stay world coordinates, and so does everything with no ships.
++        assert_eq!(frames.classify([83.5, 192.0, 83.5], first_good), Wire::World);
++        assert_eq!(DeckFrames::default().classify(local, first_good), Wire::World);
++        assert_eq!(frames.world_of([83.5, 192.0, 83.5]), None);
++    }
++}
+diff --git a/crates/horizon-client/src/lan/guest.rs b/crates/horizon-client/src/lan/guest.rs
+index 9a4d8fc..1dbc52d 100644
+--- a/crates/horizon-client/src/lan/guest.rs
++++ b/crates/horizon-client/src/lan/guest.rs
+@@ -145,6 +145,8 @@ pub struct Guest {
+     /// It accepted a move since the last entity range checks
+     /// (ServerChunkCache.move), which then check all of its pairs again.
+     pub moved: bool,
++    /// The ship deck it stands on, with its seat in the ship's plot frame.
++    pub deck: Option<super::deck_frame::DeckSeat>,
+     /// The client finished loading terrain (ServerboundPlayerLoadedPacket).
+     pub loaded: bool,
+     // Chunks.
+@@ -316,6 +318,7 @@ impl Guest {
+             known_moves: 0,
+             position_this_tick: false,
+             moved: false,
++            deck: None,
+             loaded: false,
+             center: None,
+             sent_chunks: Default::default(),
 diff --git a/crates/horizon-client/src/lan/hub.rs b/crates/horizon-client/src/lan/hub.rs
-index 26164a8..9dd8e15 100644
+index 26164a8..c3c1a73 100644
 --- a/crates/horizon-client/src/lan/hub.rs
 +++ b/crates/horizon-client/src/lan/hub.rs
-@@ -1585,13 +1585,14 @@ impl Hub {
+@@ -8,6 +8,7 @@ use super::{
+     Lan, NetEvent,
+     chunks::ChunkEncoder,
+     data::SyncData,
++    deck_frame,
+     entity::{Entities, EntityState, Viewer},
+     guest::{Guest, SentEffect, stack_to_network},
+ };
+@@ -183,6 +184,8 @@ pub struct Hub {
+     pub flat_world: bool,
+     /// Who rides what, set by the game before each tick.
+     pub riding: super::entity::Riding,
++    /// The level's ships and who rides them, set by the game each tick.
++    pub decks: super::deck_frame::DeckFrames,
+     /// The scoreboard's teams, set by the game each tick, for players'
+     /// display names.
+     pub teams: Vec<crate::scoreboard::Team>,
+@@ -371,6 +374,7 @@ impl Hub {
+             singleplayer_owner: None,
+             flat_world: false,
+             riding: Default::default(),
++            decks: Default::default(),
+             last_clock: i64::MIN,
+             last_rate: 0.0,
+             ticking: (20.0, false),
+@@ -1585,13 +1589,14 @@ impl Hub {
              }
              // Block entities with data the client shows.
              for &(x, y, z) in &positions {
@@ -13327,6 +14050,79 @@ index 26164a8..9dd8e15 100644
                  };
                  let Some(tag) = tag else {
                      continue;
+@@ -2101,6 +2106,7 @@ impl Hub {
+ 
+     /// The squared movement past 1.0E-5F (handlePlayerKnownMovement).
+     fn moved_far(&self, i: usize, to: [f64; 3]) -> bool {
++        let to = self.decks.world_of(to).unwrap_or(to);
+         let from = self.guests[i].position;
+         let d: f64 = (0..3).map(|k| (to[k] - from[k]).powi(2)).sum();
+         d > f64::from(1.0E-5_f32)
+@@ -2336,7 +2342,7 @@ impl Hub {
+             }
+             return;
+         }
+-        let to = pos.unwrap_or(g.position);
++        let to = pos.unwrap_or_else(|| g.deck.map_or(g.position, |seat| seat.local));
+         let rot = rot.unwrap_or((g.yaw, g.pitch));
+         self.position_change(i, to, rot, flags, ctx, events);
+     }
+@@ -2365,6 +2371,19 @@ impl Hub {
+             (g.yaw, g.pitch) = (yaw, pitch);
+             return;
+         }
++        // A rider's packet holds a point of its ship's plot: its world position now, and the
++        // move judged in the ship's frame.
++        let ride = match self.decks.classify(to, g.first_good) {
++            deck_frame::Wire::World => None,
++            deck_frame::Wire::Ship(ride) => Some(ride),
++            deck_frame::Wire::Refused => {
++                let line = format!("{} moved wrongly!", g.name);
++                events.push(HostEvent::Warn(line));
++                self.teleport(i, None);
++                return;
++            }
++        };
++        let to = ride.map_or(to, |ride| ride.seat.world);
+         let d = [0, 1, 2].map(|k| to[k] - g.first_good[k]);
+         let moved = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+         if g.sleeping {
+@@ -2392,7 +2411,14 @@ impl Hub {
+                     let v = m.velocity;
+                     v.x * v.x + v.y * v.y + v.z * v.z
+                 });
+-                if moved - expected > limit * f64::from(packets) {
++                let allowed = limit * f64::from(packets);
++                let too_fast = match ride {
++                    Some(ride) => {
++                        !deck_frame::player_move_ok(ride.from_local, ride.seat.local, allowed)
++                    }
++                    None => moved - expected > allowed,
++                };
++                if too_fast {
+                     events.push(HostEvent::Warn(format!(
+                         "{} moved too quickly! {},{},{}",
+                         g.name,
+@@ -2420,6 +2446,7 @@ impl Hub {
+         let g = &mut self.guests[i];
+         g.previous_position = g.position;
+         g.position = to;
++        g.deck = ride.map(|ride| ride.seat);
+         // ServerChunkCache.move: its pairs are checked again.
+         g.moved = true;
+         let moved = [0, 1, 2].map(|k| g.position[k] - g.previous_position[k]);
+diff --git a/crates/horizon-client/src/lan/mod.rs b/crates/horizon-client/src/lan/mod.rs
+index ce1341a..467f844 100644
+--- a/crates/horizon-client/src/lan/mod.rs
++++ b/crates/horizon-client/src/lan/mod.rs
+@@ -14,6 +14,7 @@ pub mod commands;
+ pub mod conn;
+ pub mod containers;
+ pub mod data;
++pub mod deck_frame;
+ pub mod discovery;
+ pub mod entity;
+ pub mod guest;
 diff --git a/crates/horizon-client/src/lib.rs b/crates/horizon-client/src/lib.rs
 index 62a203c..a05008c 100644
 --- a/crates/horizon-client/src/lib.rs
@@ -22025,7 +22821,7 @@ index 504f2c1..bbe8e18 100644
  fn declared_non_cube_and_cutout_blocks_do_not_occlude_neighbors() {
      let scratch = std::env::temp_dir().join(format!(
 diff --git a/crates/horizon-client/src/net.rs b/crates/horizon-client/src/net.rs
-index 74e6f55..aeca220 100644
+index 74e6f55..5d62c8c 100644
 --- a/crates/horizon-client/src/net.rs
 +++ b/crates/horizon-client/src/net.rs
 @@ -6,6 +6,7 @@
@@ -22045,15 +22841,19 @@ index 74e6f55..aeca220 100644
      /// Configuration finished: the play state begins with these registries.
      Joined {
          registries: Arc<Dynamic>,
-@@ -162,6 +165,7 @@ pub enum Event {
+@@ -162,8 +165,11 @@ pub enum Event {
      /// NeoForge advertised Sable's clientbound play channels.
      SableNegotiated,
      SteeringWheelSupport(bool),
 +    JeiTransferSupport(bool),
      HomeostaticTemperature(crate::homeostatic::Temperature),
      Sable(Box<crate::sable::Packet>),
++    /// `horizon:sublevel_residency`: the entities that stand on tracked sub-levels.
++    SableResidency(crate::sublevel::residency::Residency),
      SableEntity(Box<play::Clientbound>, bool),
-@@ -821,7 +825,7 @@ fn run(
+     /// A decoded player-animation payload (Iron's Spells, Better Combat).
+     PlayerAnim(crate::player_anim::AnimationNetEvent),
+@@ -821,7 +827,7 @@ fn run(
      .map_err(e)?;
      let (mut reader, writer) = c.split();
      *shared_writer.lock().unwrap() = Some(NetworkWriter::start(writer)?);
@@ -22062,7 +22862,7 @@ index 74e6f55..aeca220 100644
          &mut reader,
          shared_writer,
          configuring,
-@@ -862,6 +866,7 @@ fn run(
+@@ -862,6 +868,7 @@ fn run(
          cookies,
          resources,
          probed_protocol,
@@ -22070,7 +22870,7 @@ index 74e6f55..aeca220 100644
          probe,
      )
  }
-@@ -875,6 +880,7 @@ fn receive_play(
+@@ -875,6 +882,7 @@ fn receive_play(
      cookies: &Cookies,
      resources: &Path,
      probed_protocol: Option<i32>,
@@ -22078,13 +22878,17 @@ index 74e6f55..aeca220 100644
      probe: Option<&Mutex<probe::Summary>>,
  ) -> Result<String, String> {
      let mut register_sent = false;
-@@ -959,7 +965,15 @@ fn receive_play(
+@@ -959,7 +967,19 @@ fn receive_play(
          // A move here can precede the local player's first ClientTickEnd and get it kicked.
          if !register_sent && !reader.is_memory() {
              register_sent = true;
 -            let channels = format!("{}\0{}\0", crate::modsync::CHANNEL, crate::sable::CHANNEL);
 +            let mut channels = format!("{}\0{}\0", crate::modsync::CHANNEL, crate::sable::CHANNEL);
-+            for (native, _) in crate::sable::NATIVE_CHANNELS {
++            for native in crate::sable::NATIVE_CHANNELS
++                .iter()
++                .map(|&(native, _)| native)
++                .chain([crate::sublevel::residency::CHANNEL])
++            {
 +                channels.push_str(native);
 +                channels.push('\0');
 +            }
@@ -22095,7 +22899,7 @@ index 74e6f55..aeca220 100644
              let body = play::Serverbound::CustomPayload(cfg::CustomPayload {
                  channel: "minecraft:register".into(),
                  data: channels.into_bytes(),
-@@ -979,17 +993,17 @@ fn receive_play(
+@@ -979,17 +999,17 @@ fn receive_play(
              /// игрока. Шлём абсолютную позицию спавна из логина, чтобы
              /// сервер начал размещение игрока (точную точку затем поправит
              /// SetDefaultSpawnPosition / настоящий телепорт).
@@ -22124,7 +22928,7 @@ index 74e6f55..aeca220 100644
              }
          }
          match packet {
-@@ -1045,7 +1059,7 @@ fn receive_play(
+@@ -1045,7 +1065,7 @@ fn receive_play(
                  if probed_protocol == Some(767) {
                      horizon_protocol::translation::deactivate();
                  }
@@ -22133,7 +22937,24 @@ index 74e6f55..aeca220 100644
                      reader,
                      shared_writer,
                      configuring,
-@@ -1225,7 +1239,8 @@ fn receive_play(
+@@ -1145,6 +1165,16 @@ fn receive_play(
+                     return Ok("Disconnected".into());
+                 }
+             }
++            play::Clientbound::CustomPayload(p)
++                if p.channel == crate::sublevel::residency::CHANNEL =>
++            {
++                match crate::sublevel::residency::decode(&p.data) {
++                    Ok(table) => {
++                        let _ = send.send(Event::SableResidency(table));
++                    }
++                    Err(e) => log::warn!("Sable residency payload: {e}"),
++                }
++            }
+             play::Clientbound::CustomPayload(p) if crate::sable::is_clientbound(&p.channel) => {
+                 match crate::sable::decode(&p.channel, &p.data) {
+                     Ok(Some(crate::sable::Packet::UdpActivation(_))) => {
+@@ -1225,7 +1255,8 @@ fn receive_play(
                          | ADVANCED_OPEN_SCREEN_CHANNEL
                          | ADVANCED_CONTAINER_DATA_CHANNEL
                          | CONTRAPTION_STALL_CHANNEL
@@ -22143,7 +22964,7 @@ index 74e6f55..aeca220 100644
                      || (p.channel == CBC_ANIMATE_CHANNEL
                          && matches!(
                              p.data.first(),
-@@ -1347,10 +1362,13 @@ fn configure(
+@@ -1347,10 +1378,13 @@ fn configure(
      resources: &Path,
      probed: Option<i32>,
      probe: Option<&Mutex<probe::Summary>>,
@@ -22158,7 +22979,7 @@ index 74e6f55..aeca220 100644
      let mut empty_neoforge_query = false;
      let reply = |p: cfg::Serverbound| -> Result<(), String> {
          let mut body = p.encode();
-@@ -1408,6 +1426,14 @@ fn configure(
+@@ -1408,6 +1442,14 @@ fn configure(
                      data: hash.to_vec(),
                  }))?;
              }
@@ -22173,7 +22994,7 @@ index 74e6f55..aeca220 100644
              // ModSync: content blocks pushed by a Horizon-aware server. One-way
              // (no reply); a malformed payload is a status message, not a
              // disconnect — the server may keep sending configuration packets.
-@@ -1478,6 +1504,10 @@ fn configure(
+@@ -1478,6 +1520,10 @@ fn configure(
                              let _ = buf_ext::read_varint_at(q, &mut pos);
                          }
                          wheel_channel |= q.get(pos).is_some() && id == STEERING_WHEEL_CHANNEL;
@@ -22184,7 +23005,7 @@ index 74e6f55..aeca220 100644
                          if q.get(pos).is_some()
                              && version == "1"
                              && crate::sable::is_clientbound(&id)
-@@ -1642,6 +1672,11 @@ fn configure(
+@@ -1642,6 +1688,11 @@ fn configure(
                      p.data.len(),
                      &p.data[..p.data.len().min(32)]
                  );
@@ -22196,7 +23017,7 @@ index 74e6f55..aeca220 100644
                  receive_brand(&p, send);
              }
              cfg::Clientbound::Ping(p) => reply(cfg::Serverbound::Pong(p))?,
-@@ -1710,6 +1745,9 @@ fn configure(
+@@ -1710,6 +1761,9 @@ fn configure(
                  }
                  configuring.store(false, Ordering::Relaxed);
                  if probed == Some(767) {
@@ -22206,7 +23027,7 @@ index 74e6f55..aeca220 100644
                      let _ = send.send(Event::SteeringWheelSupport(steering_wheel_transport(
                          wheel_channel,
                          empty_neoforge_query,
-@@ -1718,7 +1756,8 @@ fn configure(
+@@ -1718,7 +1772,8 @@ fn configure(
                  if sable_negotiated {
                      let _ = send.send(Event::SableNegotiated);
                  }
@@ -22216,7 +23037,7 @@ index 74e6f55..aeca220 100644
              }
              _ => {}
          }
-@@ -1731,6 +1770,10 @@ fn steering_wheel_transport(advertised: bool, empty_neoforge_query: bool) -> boo
+@@ -1731,6 +1786,10 @@ fn steering_wheel_transport(advertised: bool, empty_neoforge_query: bool) -> boo
      advertised || empty_neoforge_query
  }
  
@@ -22227,7 +23048,7 @@ index 74e6f55..aeca220 100644
  fn receive_brand(payload: &cfg::CustomPayload, send: &dyn EventSender) {
      if payload.channel == "minecraft:brand"
          && let Ok(brand) = horizon_protocol::buf::Reader::new(&payload.data).string(32767)
-@@ -1821,18 +1864,15 @@ fn probe_server_version(address: &str) -> Option<(i32, String)> {
+@@ -1821,18 +1880,15 @@ fn probe_server_version(address: &str) -> Option<(i32, String)> {
      // при неудачной пробе сервер кикает "Incompatible client". Три попытки,
      // затем последний известный ответ этого сервера.
      let file = std::path::Path::new(PROBED_VERSIONS);
@@ -22249,7 +23070,7 @@ index 74e6f55..aeca220 100644
          }
      }
      let remembered = std::fs::read_to_string(file)
-@@ -2044,6 +2084,15 @@ mod tests {
+@@ -2044,6 +2100,15 @@ mod tests {
              )
          });
          let mut server = Connection::local(server);
@@ -22265,7 +23086,7 @@ index 74e6f55..aeca220 100644
          server
              .send(
                  &cfg::Clientbound::CustomPayload(cfg::CustomPayload {
-@@ -2077,7 +2126,8 @@ mod tests {
+@@ -2077,7 +2142,8 @@ mod tests {
              cfg::Serverbound::decode(id, &body).unwrap(),
              cfg::Serverbound::FinishConfiguration(Empty)
          );
@@ -22275,7 +23096,7 @@ index 74e6f55..aeca220 100644
          std::fs::remove_dir_all(
              std::env::temp_dir().join(format!("horizon-content-identity-{}", std::process::id())),
          )
-@@ -2301,6 +2351,7 @@ mod tests {
+@@ -2301,6 +2367,7 @@ mod tests {
                  &Cookies::default(),
                  Path::new("."),
                  None,
@@ -22283,7 +23104,7 @@ index 74e6f55..aeca220 100644
                  None,
              )
          });
-@@ -2373,6 +2424,7 @@ mod tests {
+@@ -2373,6 +2440,7 @@ mod tests {
                  &Cookies::default(),
                  Path::new("."),
                  None,
@@ -22291,7 +23112,7 @@ index 74e6f55..aeca220 100644
                  None,
              )
          });
-@@ -2422,6 +2474,7 @@ mod tests {
+@@ -2422,6 +2490,7 @@ mod tests {
                  &thread_cookies,
                  Path::new("."),
                  None,
@@ -22668,18 +23489,20 @@ index 49c3556..0756505 100644
 +    }
  }
 diff --git a/crates/horizon-client/src/sublevel.rs b/crates/horizon-client/src/sublevel.rs
-index 9d5ae80..b15b004 100644
+index 9d5ae80..35ed501 100644
 --- a/crates/horizon-client/src/sublevel.rs
 +++ b/crates/horizon-client/src/sublevel.rs
-@@ -14,6 +14,7 @@ use std::{
+@@ -14,6 +14,9 @@ use std::{
  };
  
  mod collision;
 +pub mod encode;
++pub mod residency;
++pub mod tracking;
  pub use collision::DeckRider;
  
  const INTERPOLATION_DELAY: f64 = 1.5;
-@@ -41,25 +42,34 @@ impl Default for SubLevelPose {
+@@ -41,25 +44,34 @@ impl Default for SubLevelPose {
  impl SubLevelPose {
      pub fn orientation(self) -> DQuat {
          let [x, y, z, w] = self.rotation.map(f64::from);
@@ -22721,7 +23544,7 @@ index 9d5ae80..b15b004 100644
              rotation_point: DVec3::from(self.rotation_point)
                  .lerp(DVec3::from(to.rotation_point), t)
                  .to_array(),
-@@ -145,11 +155,12 @@ impl SubLevel {
+@@ -145,11 +157,12 @@ impl SubLevel {
              }
              if offset < 0.0 {
                  return before.map_or(pose, |(_, earlier_tick, earlier)| {
@@ -22739,7 +23562,7 @@ index 9d5ae80..b15b004 100644
                  });
              }
              before = Some((index, sample_tick, pose));
-@@ -159,11 +170,11 @@ impl SubLevel {
+@@ -159,11 +172,11 @@ impl SubLevel {
          };
          if !self.stopped && index > 0 {
              let (earlier_tick, earlier) = self.history[index - 1];
@@ -22756,7 +23579,34 @@ index 9d5ae80..b15b004 100644
          }
          latest
      }
-@@ -362,7 +373,13 @@ impl SnapshotClock {
+@@ -188,6 +201,26 @@ impl SubLevel {
+         self.plot
+     }
+ 
++    /// Plot columns received so far.
++    pub fn column_count(&self) -> usize {
++        self.columns.len()
++    }
++
++    /// Section meshes built (zero until finalized and meshed).
++    pub fn mesh_count(&self) -> usize {
++        self.meshes().count()
++    }
++
++    /// Non-air blocks inside the tracked bounds.
++    pub fn block_count(&self) -> usize {
++        let (min, max) = (self.bounds.min, self.bounds.max);
++        (min[0]..=max[0])
++            .flat_map(|x| (min[1]..=max[1]).map(move |y| (x, y)))
++            .flat_map(|(x, y)| (min[2]..=max[2]).map(move |z| (x, y, z)))
++            .filter(|&(x, y, z)| self.block(x, y, z).0 != 0)
++            .count()
++    }
++
+     pub fn bounds(&self) -> Bounds {
+         self.bounds
+     }
+@@ -362,7 +395,13 @@ impl SnapshotClock {
              return -INTERPOLATION_DELAY;
          };
          if !info.stopped {
@@ -22771,7 +23621,47 @@ index 9d5ae80..b15b004 100644
              self.speed += (measured - self.speed) * 0.05;
          }
          let latest = f64::from(info.tick);
-@@ -721,17 +738,21 @@ impl SubLevelManager {
+@@ -381,6 +420,7 @@ pub struct SubLevelManager {
+     plot_index: HashMap<Plot, u128>,
+     clock: SnapshotClock,
+     mesh_inputs: Option<MeshInputs>,
++    residency: residency::Residency,
+ }
+ 
+ struct MeshInputs {
+@@ -405,6 +445,23 @@ impl SubLevelManager {
+         self.plot_index.clear();
+         self.clock = SnapshotClock::default();
+         self.mesh_inputs = None;
++        self.residency = residency::Residency::default();
++    }
++
++    /// The server's table replaces the one held.
++    pub fn set_residency(&mut self, table: residency::Residency) {
++        self.residency = table;
++    }
++
++    pub fn residency(&self) -> &residency::Residency {
++        &self.residency
++    }
++
++    /// Whether the server says this entity stands on a tracked sub-level.
++    pub fn is_resident(&self, entity: i32) -> bool {
++        self.residency
++            .plot_of(entity)
++            .is_some_and(|plot| self.plot_index.contains_key(&plot))
+     }
+ 
+     pub fn levels(&self) -> impl Iterator<Item = &SubLevel> {
+@@ -602,6 +659,7 @@ impl SubLevelManager {
+     fn remove(&mut self, id: u128) {
+         if let Some(level) = self.levels.remove(&id) {
+             self.plot_index.remove(&level.plot);
++            self.residency.remove_plot(level.plot);
+         }
+     }
+ 
+@@ -721,17 +779,21 @@ impl SubLevelManager {
              else {
                  continue;
              };
@@ -22804,7 +23694,7 @@ index 9d5ae80..b15b004 100644
                  }
              }
              level.linear_velocity = entry.linear_velocity;
-@@ -1074,4 +1095,65 @@ mod tests {
+@@ -1074,4 +1136,65 @@ mod tests {
          // Offset (2, 1, 1) becomes (1, 1, -2) under a positive Y rotation.
          assert!((result - DVec3::new(3.25, 3.0, 1.5)).length() < 1e-6);
      }
@@ -23222,6 +24112,302 @@ index 0000000..a64b5a1
 +        let mut expected = vec![0; 15];
 +        expected.extend([1, 1, 2, b'a', b'b']);
 +        assert_eq!(bytes, expected);
++    }
++}
+diff --git a/crates/horizon-client/src/sublevel/residency.rs b/crates/horizon-client/src/sublevel/residency.rs
+new file mode 100644
+index 0000000..ad396ce
+--- /dev/null
++++ b/crates/horizon-client/src/sublevel/residency.rs
+@@ -0,0 +1,184 @@
++//! The `horizon:sublevel_residency` channel: which entities stand on which sub-level.
++//!
++//! A position cannot say it (a mob on a plot point may still be a world mob), so the server sends
++//! the whole table whenever it changes, ahead of the entity packets that move those entities.
++//! Payload: varint count, then per entry a varint entity id and the plot as an i64
++//! (`sable::plot_coord_long`), sorted by entity id. The table replaces the client's.
++
++use crate::sable::{Plot, plot_chunk_origin, plot_coord_long, plot_coord_parts};
++use horizon_protocol::{
++    Error, Result,
++    buf::{Reader, Writer},
++};
++use std::collections::BTreeMap;
++
++pub const CHANNEL: &str = "horizon:sublevel_residency";
++/// One byte of entity id at least, and the plot.
++const ENTRY_BYTES: usize = 9;
++
++/// Entity id to the plot of the sub-level it is resident on.
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++pub struct Residency {
++    entities: BTreeMap<i32, Plot>,
++}
++
++impl Residency {
++    pub fn is_empty(&self) -> bool {
++        self.entities.is_empty()
++    }
++
++    pub fn len(&self) -> usize {
++        self.entities.len()
++    }
++
++    pub fn plot_of(&self, entity: i32) -> Option<Plot> {
++        self.entities.get(&entity).copied()
++    }
++
++    pub fn is_resident(&self, entity: i32) -> bool {
++        self.entities.contains_key(&entity)
++    }
++
++    pub fn iter(&self) -> impl Iterator<Item = (i32, Plot)> + '_ {
++        self.entities.iter().map(|(&entity, &plot)| (entity, plot))
++    }
++
++    /// True when the table changed.
++    pub fn set(&mut self, entity: i32, plot: Plot) -> bool {
++        self.entities.insert(entity, plot) != Some(plot)
++    }
++
++    /// True when the entity was resident.
++    pub fn clear(&mut self, entity: i32) -> bool {
++        self.entities.remove(&entity).is_some()
++    }
++
++    /// Drops every entity resident on `plot`. True when the table changed.
++    pub fn remove_plot(&mut self, plot: Plot) -> bool {
++        let before = self.entities.len();
++        self.entities.retain(|_, resident| *resident != plot);
++        self.entities.len() != before
++    }
++
++    /// The entries whose plot `keep` accepts.
++    pub fn restricted(&self, keep: impl Fn(Plot) -> bool) -> Self {
++        Self {
++            entities: self
++                .entities
++                .iter()
++                .filter(|&(_, &plot)| keep(plot))
++                .map(|(&entity, &plot)| (entity, plot))
++                .collect(),
++        }
++    }
++}
++
++/// The channel's payload bytes.
++pub fn encode(table: &Residency) -> Vec<u8> {
++    let mut w = Writer::new();
++    w.varint(table.entities.len() as i32);
++    for (&entity, &plot) in &table.entities {
++        w.varint(entity);
++        w.i64(plot_coord_long(plot.0, plot.1));
++    }
++    w.data
++}
++
++pub fn decode(data: &[u8]) -> Result<Residency> {
++    let mut r = Reader::new(data);
++    let count = r.count(r.remaining() / ENTRY_BYTES)?;
++    let mut table = Residency::default();
++    for _ in 0..count {
++        let entity = r.varint()?;
++        let plot = plot_coord_parts(r.i64()?);
++        if plot_chunk_origin(plot.0, plot.1).is_none() {
++            return Err(Error::new(format!("{CHANNEL}: plot {plot:?} is outside the grid")));
++        }
++        if table.entities.insert(entity, plot).is_some() {
++            return Err(Error::new(format!("{CHANNEL}: entity {entity} listed twice")));
++        }
++    }
++    if r.remaining() != 0 {
++        return Err(Error::new(format!("{CHANNEL}: trailing bytes")));
++    }
++    Ok(table)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn sample() -> Residency {
++        let mut table = Residency::default();
++        table.set(7, (0, 0));
++        table.set(300, (5, 127));
++        table.set(-2, (0, 0));
++        table
++    }
++
++    #[test]
++    fn table_survives_encode_then_decode() {
++        let table = sample();
++        assert_eq!(decode(&encode(&table)).unwrap(), table);
++        assert_eq!(decode(&encode(&Residency::default())).unwrap(), Residency::default());
++    }
++
++    #[test]
++    fn payload_is_sorted_by_entity_and_byte_exact() {
++        let mut expected = Writer::new();
++        expected.varint(2);
++        expected.varint(7);
++        expected.i64(0);
++        expected.varint(300);
++        expected.i64(0x0000_007F_0000_0005);
++        let mut table = Residency::default();
++        table.set(300, (5, 127));
++        table.set(7, (0, 0));
++        assert_eq!(encode(&table), expected.data);
++    }
++
++    #[test]
++    fn damaged_payloads_are_refused() {
++        let good = encode(&sample());
++        let mut trailing = good.clone();
++        trailing.push(0);
++        assert!(decode(&trailing).is_err());
++        assert!(decode(&good[..good.len() - 1]).is_err());
++        let mut outside = Writer::new();
++        outside.varint(1);
++        outside.varint(1);
++        outside.i64(plot_coord_long(128, 0));
++        assert!(decode(&outside.data).is_err());
++        let mut twice = Writer::new();
++        twice.varint(2);
++        for _ in 0..2 {
++            twice.varint(9);
++            twice.i64(0);
++        }
++        assert!(decode(&twice.data).is_err());
++        let mut huge = Writer::new();
++        huge.varint(1_000_000);
++        assert!(decode(&huge.data).is_err());
++    }
++
++    #[test]
++    fn edits_report_whether_anything_changed() {
++        let mut table = sample();
++        assert!(!table.set(7, (0, 0)));
++        assert!(table.set(7, (1, 1)));
++        assert_eq!(table.plot_of(7), Some((1, 1)));
++        assert!(table.clear(7));
++        assert!(!table.clear(7));
++        assert!(!table.is_resident(7));
++        assert!(table.remove_plot((0, 0)));
++        assert!(!table.remove_plot((0, 0)));
++        assert_eq!(table.len(), 1);
++        assert!(table.is_resident(300));
++    }
++
++    #[test]
++    fn restriction_keeps_only_accepted_plots() {
++        let kept = sample().restricted(|plot| plot == (0, 0));
++        assert_eq!(kept.iter().collect::<Vec<_>>(), vec![(-2, (0, 0)), (7, (0, 0))]);
++    }
++}
+diff --git a/crates/horizon-client/src/sublevel/tracking.rs b/crates/horizon-client/src/sublevel/tracking.rs
+new file mode 100644
+index 0000000..822815c
+--- /dev/null
++++ b/crates/horizon-client/src/sublevel/tracking.rs
+@@ -0,0 +1,100 @@
++//! Which connections track a ship: the guests in its level whose view reaches its hull.
++
++use crate::sable::plot_from_chunk;
++use std::collections::HashSet;
++
++/// Blocks beyond a guest's view a tracked ship may drift before it is dropped, so a guest at the
++/// edge of its view does not get the ship started and stopped every few ticks.
++pub const RELEASE_MARGIN: f64 = 32.0;
++
++/// Connections to start and to stop, each ascending.
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++pub struct Change {
++    pub start: Vec<u32>,
++    pub stop: Vec<u32>,
++}
++
++/// Whether a guest at `guest` (x, z) with a view of `view_chunks` should track a ship whose hull
++/// spans `hull_min` to `hull_max` (x, z). A guest whose own position is in a plot is on a deck and
++/// keeps the ship. A ship that is already tracked is kept a margin farther out.
++pub fn in_reach(
++    guest: [f64; 2],
++    view_chunks: i32,
++    hull_min: [f64; 2],
++    hull_max: [f64; 2],
++    tracked: bool,
++) -> bool {
++    if !guest.iter().all(|v| v.is_finite()) {
++        return false;
++    }
++    let chunk = |v: f64| (v.floor() as i32) >> 4;
++    if plot_from_chunk(chunk(guest[0]), chunk(guest[1])).is_some() {
++        return true;
++    }
++    let margin = if tracked { RELEASE_MARGIN } else { 0.0 };
++    let reach = f64::from(view_chunks.max(0)) * 16.0 + margin;
++    let gap = |at: f64, low: f64, high: f64| (low - at).max(at - high).max(0.0);
++    gap(guest[0], hull_min[0], hull_max[0]) <= reach
++        && gap(guest[1], hull_min[1], hull_max[1]) <= reach
++}
++
++/// The connections that start and stop tracking, going from `tracking` to `wanted`.
++pub fn plan(tracking: &HashSet<u32>, wanted: &HashSet<u32>) -> Change {
++    let mut change = Change {
++        start: wanted.difference(tracking).copied().collect(),
++        stop: tracking.difference(wanted).copied().collect(),
++    };
++    change.start.sort_unstable();
++    change.stop.sort_unstable();
++    change
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::sable::plot_chunk_origin;
++
++    const HULL_MIN: [f64; 2] = [80.0, 80.0];
++    const HULL_MAX: [f64; 2] = [86.0, 86.0];
++
++    fn set(conns: &[u32]) -> HashSet<u32> {
++        conns.iter().copied().collect()
++    }
++
++    #[test]
++    fn guest_inside_the_view_tracks_and_far_guest_does_not() {
++        assert!(in_reach([83.0, 83.0], 2, HULL_MIN, HULL_MAX, false));
++        assert!(in_reach([80.0 - 32.0, 83.0], 2, HULL_MIN, HULL_MAX, false));
++        assert!(!in_reach([80.0 - 32.5, 83.0], 2, HULL_MIN, HULL_MAX, false));
++        assert!(!in_reach([83.0, 86.0 + 200.0], 2, HULL_MIN, HULL_MAX, false));
++    }
++
++    #[test]
++    fn tracked_ship_is_kept_a_margin_farther_out() {
++        let at = [80.0 - 40.0, 83.0];
++        assert!(!in_reach(at, 2, HULL_MIN, HULL_MAX, false));
++        assert!(in_reach(at, 2, HULL_MIN, HULL_MAX, true));
++        assert!(!in_reach([80.0 - 70.0, 83.0], 2, HULL_MIN, HULL_MAX, true));
++    }
++
++    #[test]
++    fn guest_standing_in_a_plot_always_keeps_the_ship() {
++        let (x, z) = plot_chunk_origin(3, 4).unwrap();
++        let deck = [f64::from(x * 16 + 1030), f64::from(z * 16 + 1030)];
++        assert!(in_reach(deck, 0, HULL_MIN, HULL_MAX, false));
++    }
++
++    #[test]
++    fn non_finite_positions_never_track() {
++        assert!(!in_reach([f64::NAN, 83.0], 8, HULL_MIN, HULL_MAX, false));
++    }
++
++    #[test]
++    fn plan_starts_newcomers_and_stops_leavers_in_order() {
++        let change = plan(&set(&[4, 2, 9]), &set(&[9, 7, 3]));
++        assert_eq!(change, Change { start: vec![3, 7], stop: vec![2, 4] });
++        assert_eq!(plan(&set(&[1]), &set(&[1])), Change::default());
++        assert_eq!(plan(&set(&[]), &set(&[5])).start, vec![5]);
++        assert_eq!(plan(&set(&[5]), &set(&[])).stop, vec![5]);
 +    }
 +}
 diff --git a/crates/horizon-client/src/title/tests.rs b/crates/horizon-client/src/title/tests.rs
