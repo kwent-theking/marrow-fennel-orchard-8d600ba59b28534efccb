@@ -8503,7 +8503,7 @@ index 0000000..1c76846
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/remote/sable_motion.rs b/crates/horizon-client/src/game/remote/sable_motion.rs
-index c6cdd96..6b5fb40 100644
+index c6cdd96..ea22d19 100644
 --- a/crates/horizon-client/src/game/remote/sable_motion.rs
 +++ b/crates/horizon-client/src/game/remote/sable_motion.rs
 @@ -107,6 +107,12 @@ impl EntityDeck {
@@ -8513,7 +8513,7 @@ index c6cdd96..6b5fb40 100644
 +    /// The entity's position in its ship's plot space as this client shows it.
 +    #[cfg(feature = "state-digest")]
 +    pub(super) fn view_local(&self) -> Option<[f64; 3]> {
-+        self.local.map(DVec3::to_array)
++        self.local.map(|local| local.to_array())
 +    }
 +
      fn retire(&mut self) {
