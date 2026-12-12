@@ -26230,7 +26230,7 @@ index 0000000..2bd5367
 +if __name__ == '__main__':
 +    sys.exit(main())
 diff --git a/docs/horizon-ctl-commands.md b/docs/horizon-ctl-commands.md
-index 93163c3..5175b27 100644
+index 93163c3..225fe5a 100644
 --- a/docs/horizon-ctl-commands.md
 +++ b/docs/horizon-ctl-commands.md
 @@ -12,6 +12,7 @@ Every command `horizon-ctl` takes, its MCP tool in `horizon-ctl mcp` (the launch
@@ -26241,3 +26241,12 @@ index 93163c3..5175b27 100644
  | `worlds` | `worlds` | The saved worlds, newest first: folder, name, mode, last played, version | none |
  | `world-rename FOLDER NAME` | `world_rename` | Rename a world, as Edit World does (its folder stays) | `folder` (string, required): world folder from worlds<br>`name` (text, required): the new name |
  | `world-backup FOLDER` | `world_backup` | Zip a world into backups/, as Edit World's Make Backup does | `folder` (string, required): world folder from worlds |
+@@ -57,6 +58,8 @@ Every command `horizon-ctl` takes, its MCP tool in `horizon-ctl mcp` (the launch
+ 
+ | Command | MCP tool | What it does | Arguments |
+ | --- | --- | --- | --- |
++| `gecko-trigger ENTITY_ID CONTROLLER TRIGGER` | CLI only | Trigger a configured Gecko controller on a tracked mob | `entity_id` (integer, required): tracked mob id<br>`controller` (string, required): controller name<br>`trigger` (string, required): configured trigger name |
++| `gecko-stop ENTITY_ID CONTROLLER` | CLI only | Release a Gecko controller trigger and return to its rules | `entity_id` (integer, required): tracked mob id<br>`controller` (string, required): controller name |
+ | `break X Y Z [--timeout S]` | `break` | Mine a block, holding the attack button until it breaks | `x` (integer, required): block X<br>`y` (integer, required): block Y<br>`z` (integer, required): block Z<br>`--timeout` (number): give up after this many seconds (default 30) |
+ | `place X Y Z [--item ITEM]` | `place` | Place the held item (or ITEM from the hotbar) at an empty position | `x` (integer, required): block X<br>`y` (integer, required): block Y<br>`z` (integer, required): block Z<br>`--item` (string): hotbar item to select first |
+ | `interact X Y Z [FACE]` | `interact` | Right-click a block: open a chest or crafting table, press a button, open a door | `x` (integer, required): block X<br>`y` (integer, required): block Y<br>`z` (integer, required): block Z<br>`face` (down, up, north, south, west, east): which face to click |
