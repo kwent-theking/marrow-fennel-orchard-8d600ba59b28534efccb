@@ -611,7 +611,8 @@ def dedicated(args, fixture, require_runner, profile):
         return {'ready': True}
 
     with server_log.open('wb') as stream:
-        process = subprocess.Popen([*common, '--dedicated', '--nogui', '--control-socket', server_control], cwd=server_home,
+        process = subprocess.Popen([*common, '--control-socket', server_control, '--dedicated', '--nogui'],
+                                   cwd=server_home,
                                    env=server_env, stdin=subprocess.PIPE,
                                    stdout=stream, stderr=subprocess.STDOUT)
         console = Console(process, server_log)
