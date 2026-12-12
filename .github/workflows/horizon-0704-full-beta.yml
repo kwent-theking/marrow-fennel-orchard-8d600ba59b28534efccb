@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   HORIZON_BASE_SHA: dadcba5bd1b839a942b01b864ef157eb5c7070ca
-  HORIZON_PATCH_SHA256: e5392d768da6418e30548fa9c5a9ee5a54b86ff1575e5fb6f77f48ee4e515938
+  HORIZON_PATCH_SHA256: 82924854f9bfe6a1b83dbc57905cb318db0e069f5831fb9c887d330efa559d0d
   RUSTC_PIN: '1.100.1'
   CARGO_BUILD_JOBS: '4'
   CARGO_INCREMENTAL: '0'
@@ -138,6 +138,21 @@ jobs:
           cargo test --locked -p horizon-client --lib --features "$HORIZON_FEATURES" memory_report \
             >"$evidence/memory-report-unit.log" 2>&1
           grep -Eq '^test memory_report::tests::.* \.\.\. ok$' "$evidence/memory-report-unit.log"
+          # Dumped mob models and the input/repro tools: run by name so a missing module is a failure.
+          cargo test --locked -p horizon-client --lib --features "$HORIZON_FEATURES" modded \
+            >"$evidence/modded-unit.log" 2>&1
+          grep -Eq '^test mobs::modded::tests::resolves_profile_root_before_cwd_and_server_states \.\.\. ok$' "$evidence/modded-unit.log"
+          grep -Eq '^test mobs::native_generic::tests::dumped_model_and_texture_keep_native_mob_attributes_and_template_ai \.\.\. ok$' \
+            "$evidence/client-unit.log"
+          cargo test --locked -p horizon-client-render --lib resolve_mod_entity_textures_dir >"$evidence/render-dump-unit.log" 2>&1
+          grep -Eq '^test .*resolve_mod_entity_textures_dir_prefers_override_and_root \.\.\. ok$' "$evidence/render-dump-unit.log"
+          grep -Eq '^test .*install_model_dump_copies_validated_json_and_textures \.\.\. ok$' "$evidence/porter-unit.log"
+          cargo test --locked -p horizon-client --bin horizon-client --features "$HORIZON_FEATURES" game::input_trace \
+            >"$evidence/input-trace-unit.log" 2>&1
+          grep -Eq '^test game::input_trace::tests::.* \.\.\. ok$' "$evidence/input-trace-unit.log"
+          cargo test --locked -p horizon-client --bin horizon-client --features "$HORIZON_FEATURES" game::repro \
+            >"$evidence/repro-unit.log" 2>&1
+          grep -Eq '^test game::repro::tests::repro_export_zip_contains_expected_files_and_scrubs_secrets \.\.\. ok$' "$evidence/repro-unit.log"
           # Stamped by the patch, not the commit, so a scenario-only candidate keeps the cached build.
           export HORIZON_VERSION="ci-${HORIZON_PATCH_SHA256:0:12}"
           cargo build --locked --profile fast --features "$HORIZON_FEATURES" -p horizon-client --bin horizon-client --bin horizon-ctl \
@@ -151,6 +166,7 @@ jobs:
             exit 1
           fi
           grep -Eq '^test commands::tests::the_generated_reference_is_up_to_date \.\.\. ok$' "$evidence/ctl-unit.log"
+          grep -Eq '^test commands::tests::debug_tools_commands_are_documented_and_parse \.\.\. ok$' "$evidence/ctl-unit.log"
           compiled="$(cat "$evidence"/*-unit.log "$evidence/build.log" | grep -c '^ *Compiling ' || true)"
           printf 'key=%s\ncache_hit=%s\ncompiling_lines=%s\n' "${{ steps.rust_key.outputs.key }}" \
             "${{ steps.rust_target.outputs.cache-hit == 'true' }}" "$compiled" >"$evidence/rust-target-cache.txt"

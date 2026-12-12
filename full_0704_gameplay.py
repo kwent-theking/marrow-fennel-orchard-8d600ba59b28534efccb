@@ -15,6 +15,7 @@ import tomllib
 
 import native_aero_gameplay as native_aero
 import native_generic_gameplay as generic_mobs
+import native_model_dump_gameplay as model_dump
 import native_mowzie_gameplay as mowzie
 import native_press_gameplay as press
 import native_void_blossom_gameplay as void_blossom
@@ -524,6 +525,8 @@ def integrated(ctl, wait, home, evidence, log, profile, results):
         ctl, wait, (70.5, mowzie.Y, 0.5), evidence, log))
     results.check('native_generic_mobs', lambda: generic_mobs.scene(
         ctl, wait, evidence, (100, mowzie.Y, 0)))
+    results.check('dumped_mob_model', lambda: model_dump.scene(
+        ctl, wait, evidence, (130, mowzie.Y, 0)))
     native_aero.scene(ctl, wait, (160, 187, 0), evidence, check=results.check)
     memory_snapshot(ctl, evidence, 'integrated-end')
 
@@ -534,7 +537,8 @@ def game_process(args, fixture, home, profile):
     resources = args.horizon / '.local' / 'horizon-client' / '26.3'
     evidence = args.evidence
     log = evidence / 'full-0704-integrated.log'
-    env = environment(home)
+    env = environment(home, {'HORIZON_MODEL_DUMP': str(
+        model_dump.install(bins / 'horizon-port-pack', home.parent / 'full-0704-model-dump', evidence))})
     cmd = [binary, '--control', '--world', 'FullPack0704', '--creative', '--test-terrain',
            '--offscreen', '--resources', resources, '--render-distance', '4',
            '--width', '1280', '--height', '720']
@@ -590,7 +594,10 @@ def dedicated(args, fixture, require_runner, profile):
     # after the run by tools/state_digest_mp_diff.py (a build without the feature ignores both).
     server_digest = args.evidence / 'state-digest-server.txt'
     client_digest = args.evidence / 'state-digest-client.txt'
-    guest_env = environment(guest_home, {'HORIZON_STATE_DIGEST_CLIENT': str(client_digest)})
+    model_dump_root = model_dump.install(args.horizon / 'target' / 'fast' / 'horizon-port-pack',
+                                         arena / 'model-dump', args.evidence)
+    guest_env = environment(guest_home, {'HORIZON_STATE_DIGEST_CLIENT': str(client_digest),
+                                         'HORIZON_MODEL_DUMP': str(model_dump_root)})
     # The dedicated server's control endpoint (--control-socket); horizon-ctl finds it by HORIZON_CONTROL.
     server_control = server_home / 'control.sock'
     server_env = environment(server_home, {'HORIZON_STATE_DIGEST': str(server_digest),
@@ -705,6 +712,8 @@ def dedicated(args, fixture, require_runner, profile):
                                 console=console))
                             results.check('server_authoritative_native_generic_mobs', lambda: generic_mobs.scene(
                                 ctl, wait, args.evidence, (x + 60, mowzie.Y, z), console=console))
+                            results.check('server_authoritative_dumped_mob_model', lambda: model_dump.scene(
+                                ctl, wait, args.evidence, (x + 90, mowzie.Y, z), console=console))
                             native_aero.scene(ctl, wait, (x + 120, 187, z), args.evidence,
                                               console=console, check=results.check)
                             memory_snapshot(ctl, args.evidence, 'joined-end')
