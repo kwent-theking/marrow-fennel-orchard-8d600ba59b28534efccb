@@ -1,3 +1,208 @@
+diff --git a/LICENSES/LGPL-3.0-or-later.txt b/LICENSES/LGPL-3.0-or-later.txt
+new file mode 100644
+index 0000000..0a04128
+--- /dev/null
++++ b/LICENSES/LGPL-3.0-or-later.txt
+@@ -0,0 +1,165 @@
++                   GNU LESSER GENERAL PUBLIC LICENSE
++                       Version 3, 29 June 2007
++
++ Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
++ Everyone is permitted to copy and distribute verbatim copies
++ of this license document, but changing it is not allowed.
++
++
++  This version of the GNU Lesser General Public License incorporates
++the terms and conditions of version 3 of the GNU General Public
++License, supplemented by the additional permissions listed below.
++
++  0. Additional Definitions.
++
++  As used herein, "this License" refers to version 3 of the GNU Lesser
++General Public License, and the "GNU GPL" refers to version 3 of the GNU
++General Public License.
++
++  "The Library" refers to a covered work governed by this License,
++other than an Application or a Combined Work as defined below.
++
++  An "Application" is any work that makes use of an interface provided
++by the Library, but which is not otherwise based on the Library.
++Defining a subclass of a class defined by the Library is deemed a mode
++of using an interface provided by the Library.
++
++  A "Combined Work" is a work produced by combining or linking an
++Application with the Library.  The particular version of the Library
++with which the Combined Work was made is also called the "Linked
++Version".
++
++  The "Minimal Corresponding Source" for a Combined Work means the
++Corresponding Source for the Combined Work, excluding any source code
++for portions of the Combined Work that, considered in isolation, are
++based on the Application, and not on the Linked Version.
++
++  The "Corresponding Application Code" for a Combined Work means the
++object code and/or source code for the Application, including any data
++and utility programs needed for reproducing the Combined Work from the
++Application, but excluding the System Libraries of the Combined Work.
++
++  1. Exception to Section 3 of the GNU GPL.
++
++  You may convey a covered work under sections 3 and 4 of this License
++without being bound by section 3 of the GNU GPL.
++
++  2. Conveying Modified Versions.
++
++  If you modify a copy of the Library, and, in your modifications, a
++facility refers to a function or data to be supplied by an Application
++that uses the facility (other than as an argument passed when the
++facility is invoked), then you may convey a copy of the modified
++version:
++
++   a) under this License, provided that you make a good faith effort to
++   ensure that, in the event an Application does not supply the
++   function or data, the facility still operates, and performs
++   whatever part of its purpose remains meaningful, or
++
++   b) under the GNU GPL, with none of the additional permissions of
++   this License applicable to that copy.
++
++  3. Object Code Incorporating Material from Library Header Files.
++
++  The object code form of an Application may incorporate material from
++a header file that is part of the Library.  You may convey such object
++code under terms of your choice, provided that, if the incorporated
++material is not limited to numerical parameters, data structure
++layouts and accessors, or small macros, inline functions and templates
++(ten or fewer lines in length), you do both of the following:
++
++   a) Give prominent notice with each copy of the object code that the
++   Library is used in it and that the Library and its use are
++   covered by this License.
++
++   b) Accompany the object code with a copy of the GNU GPL and this license
++   document.
++
++  4. Combined Works.
++
++  You may convey a Combined Work under terms of your choice that,
++taken together, effectively do not restrict modification of the
++portions of the Library contained in the Combined Work and reverse
++engineering for debugging such modifications, if you also do each of
++the following:
++
++   a) Give prominent notice with each copy of the Combined Work that
++   the Library is used in it and that the Library and its use are
++   covered by this License.
++
++   b) Accompany the Combined Work with a copy of the GNU GPL and this license
++   document.
++
++   c) For a Combined Work that displays copyright notices during
++   execution, include the copyright notice for the Library among
++   these notices, as well as a reference directing the user to the
++   copies of the GNU GPL and this license document.
++
++   d) Do one of the following:
++
++       0) Convey the Minimal Corresponding Source under the terms of this
++       License, and the Corresponding Application Code in a form
++       suitable for, and under terms that permit, the user to
++       recombine or relink the Application with a modified version of
++       the Linked Version to produce a modified Combined Work, in the
++       manner specified by section 6 of the GNU GPL for conveying
++       Corresponding Source.
++
++       1) Use a suitable shared library mechanism for linking with the
++       Library.  A suitable mechanism is one that (a) uses at run time
++       a copy of the Library already present on the user's computer
++       system, and (b) will operate properly with a modified version
++       of the Library that is interface-compatible with the Linked
++       Version.
++
++   e) Provide Installation Information, but only if you would otherwise
++   be required to provide such information under section 6 of the
++   GNU GPL, and only to the extent that such information is
++   necessary to install and execute a modified version of the
++   Combined Work produced by recombining or relinking the
++   Application with a modified version of the Linked Version. (If
++   you use option 4d0, the Installation Information must accompany
++   the Minimal Corresponding Source and Corresponding Application
++   Code. If you use option 4d1, you must provide the Installation
++   Information in the manner specified by section 6 of the GNU GPL
++   for conveying Corresponding Source.)
++
++  5. Combined Libraries.
++
++  You may place library facilities that are a work based on the
++Library side by side in a single library together with other library
++facilities that are not Applications and are not covered by this
++License, and convey such a combined library under terms of your
++choice, if you do both of the following:
++
++   a) Accompany the combined library with a copy of the same work based
++   on the Library, uncombined with any other library facilities,
++   conveyed under the terms of this License.
++
++   b) Give prominent notice with the combined library that part of it
++   is a work based on the Library, and explaining where to find the
++   accompanying uncombined form of the same work.
++
++  6. Revised Versions of the GNU Lesser General Public License.
++
++  The Free Software Foundation may publish revised and/or new versions
++of the GNU Lesser General Public License from time to time. Such new
++versions will be similar in spirit to the present version, but may
++differ in detail to address new problems or concerns.
++
++  Each version is given a distinguishing version number. If the
++Library as you received it specifies that a certain numbered version
++of the GNU Lesser General Public License "or any later version"
++applies to it, you have the option of following the terms and
++conditions either of that published version or of any later version
++published by the Free Software Foundation. If the Library as you
++received it does not specify a version number of the GNU Lesser
++General Public License, you may choose any version of the GNU Lesser
++General Public License ever published by the Free Software Foundation.
++
++  If the Library as you received it specifies that a proxy can decide
++whether future versions of the GNU Lesser General Public License shall
++apply, that proxy's public statement of acceptance of any version is
++permanent authorization for you to choose that version for the
++Library.
+diff --git a/THIRD_PARTY_NOTICES.md b/THIRD_PARTY_NOTICES.md
+index e83ccd8..382f075 100644
+--- a/THIRD_PARTY_NOTICES.md
++++ b/THIRD_PARTY_NOTICES.md
+@@ -19,3 +19,29 @@ by The Pixelify Sans Project Authors, licensed under the SIL Open Font License 1
+ [Pixelarticons](https://github.com/halfmage/pixelarticons) by Gerrit Halfmann, under the MIT
+ license (`crates/horizon-theme/icons/pixel/LICENSE-pixelarticons.txt`). `star.svg` is Horizon's own, drawn on
+ the same grid.
++
++
++## State digest (Horizon)
++
++Debug tooling derived from Horizon's per-tick state digest, licensed
++under LGPL-3.0-or-later (`LICENSES/LGPL-3.0-or-later.txt`). It is compiled only with the
++`state-digest` feature of `horizon-client`. The files carrying that code:
++
++- `crates/horizon-client/src/state_digest.rs`
++- `crates/horizon-client/src/game/ships/state_digest.rs`
++- `crates/horizon-client/src/game/remote/state_digest_client.rs`
++- `tools/state_digest_compare.py`
++- `tools/state_digest_mp_diff.py`
++
++## Horizon (upstream)
++
++Parts of Horizon's memory diagnostics were ported from the upstream Horizon repository
++(`ludovic111/horizon-rust`) from commits made while it was licensed under MIT, before its change to
++LGPL-3.0-or-later on 2026-11-15: the `horizon-ctl memory` report (`crates/horizon-client/src/game/memory.rs`
++and `crates/horizon-client/src/memory_report.rs`) and `alloc-count`
++(`crates/horizon-threads/src/alloc_count.rs`, `crates/horizon-client/src/alloc_stats.rs`, with
++`docs/memory.md`).
++
++Copyright (c) 2026 Ludovic Marie and the Horizon contributors
++
++Licensed under the MIT License; the full text is in `LICENSE`.
 diff --git a/crates/horizon-client-render/src/hud.rs b/crates/horizon-client-render/src/hud.rs
 index 9a7b135..caaff89 100644
 --- a/crates/horizon-client-render/src/hud.rs
@@ -304,11 +509,240 @@ index 5bedf10..fdcbc99 100644
      /// `ArmBlockEntity.goggles` (`Goggles`).
      pub goggles: bool,
      /// `KineticBlockEntity.source` (`Source`): position of the driving kinetic block.
+diff --git a/crates/horizon-client/Cargo.toml b/crates/horizon-client/Cargo.toml
+index dcd3fa4..97c2987 100644
+--- a/crates/horizon-client/Cargo.toml
++++ b/crates/horizon-client/Cargo.toml
+@@ -88,6 +88,8 @@ winresource = "0.1"
+ 
+ [features]
+ default = ["audio", "controllers"]
++# Per-tick state digest and the server/client ship dumps (state_digest.rs, docs/debug-tools.md).
++state-digest = []
+ # Sound output. Without it (and `controllers`) the program links neither libasound nor libudev on
+ # Linux: the server build (`--no-default-features`, released as horizon-engine; docs/server.md).
+ audio = ["horizon-client-render/audio"]
+@@ -95,6 +97,10 @@ audio = ["horizon-client-render/audio"]
+ controllers = ["dep:gilrs", "dep:horizon-dualsense", "horizon-client-input/controllers"]
+ # Records the call sites of mob random draws (`mob_ai_probe` traces).
+ rng-trace = ["horizon-core/rng-trace"]
++# `horizon-ctl memory`'s full report (docs/memory.md, docs/debug-tools.md); for measuring.
++debug-tools = []
++# The game's allocator counts each thread's allocations: `stats`, `bench` and `fly` reply with `alloc`.
++alloc-count = ["horizon-threads/alloc-count"]
+ 
+ # Its own name, not `probe`: Cargo copies every crate's examples into one target/<profile>/examples.
+ [[example]]
+diff --git a/crates/horizon-client/src/alloc_stats.rs b/crates/horizon-client/src/alloc_stats.rs
+new file mode 100644
+index 0000000..89647a8
+--- /dev/null
++++ b/crates/horizon-client/src/alloc_stats.rs
+@@ -0,0 +1,189 @@
++//! Allocations per rendered frame, for the `alloc` object of the frame stats
++//! (`stats`, `bench`, `fly`). Filled only in a build with the `alloc-count`
++//! feature; otherwise every call does nothing and the summary is `null`.
++//!
++//! Ported from upstream Horizon (MIT era, commit c61ca75ca4).
++use horizon_threads::alloc_count::{Counts, ON, here, process};
++use serde_json::{Value, json};
++use std::time::Instant;
++
++const LIMIT: usize = 1 << 20;
++const MIB: f64 = 1048576.0;
++
++fn round(value: f64) -> f64 {
++    (value * 10.0).round() / 10.0
++}
++
++/// Window-thread allocations of each frame since the last reset, and the
++/// process's over the same time.
++#[derive(Default)]
++pub struct AllocStats {
++    allocs: Vec<u32>,
++    bytes: Vec<u64>,
++    /// Window-thread frees summed over the recorded frames.
++    frees: u64,
++    /// When the first and the last frame since the reset were recorded.
++    span: Option<(Instant, Instant)>,
++    /// All threads' counts over the frames after the first, the base of the rates.
++    process: Counts,
++    /// This thread's and all threads' counts at the last rendered frame.
++    mark: Option<(Counts, Counts)>,
++}
++
++impl AllocStats {
++    /// Called once per rendered frame: records what happened since the last call.
++    pub fn record_frame(&mut self) {
++        if !ON {
++            return;
++        }
++        let now = (here(), process());
++        if let Some((window, all)) = self.mark.replace(now) {
++            self.record(now.0.since(window), now.1.since(all), Instant::now());
++        }
++    }
++
++    pub fn record(&mut self, window: Counts, all: Counts, now: Instant) {
++        if self.allocs.len() < LIMIT {
++            self.allocs
++                .push(u32::try_from(window.allocs).unwrap_or(u32::MAX));
++            self.bytes.push(window.bytes);
++            self.frees += window.frees;
++        }
++        match &mut self.span {
++            None => self.span = Some((now, now)),
++            Some((_, last)) => {
++                *last = now;
++                self.process.allocs += all.allocs;
++                self.process.bytes += all.bytes;
++                self.process.frees += all.frees;
++                self.process.freed += all.freed;
++            }
++        }
++    }
++
++    /// Window-thread allocations of every recorded frame, in order.
++    pub fn counts(&self) -> &[u32] {
++        &self.allocs
++    }
++
++    /// Window-thread bytes allocated in every recorded frame, in order.
++    pub fn bytes(&self) -> &[u64] {
++        &self.bytes
++    }
++
++    pub fn reset(&mut self) {
++        self.allocs.clear();
++        self.bytes.clear();
++        self.frees = 0;
++        self.span = None;
++        self.process = Counts::default();
++    }
++
++    /// The `alloc` object; `null` in a build that does not count or before a frame.
++    pub fn summary(&self) -> Value {
++        let n = self.allocs.len();
++        if !ON || n == 0 {
++            return Value::Null;
++        }
++        self.summarize()
++    }
++
++    fn summarize(&self) -> Value {
++        let n = self.allocs.len();
++        let stats = |mut values: Vec<f64>| {
++            values.sort_by(f64::total_cmp);
++            let pick = |p: f64| values[((n as f64 * p).ceil() as usize).clamp(1, n) - 1];
++            json!({
++                "avg": round(values.iter().sum::<f64>() / n as f64),
++                "p50": round(pick(0.5)),
++                "p95": round(pick(0.95)),
++                "max": round(values[n - 1]),
++            })
++        };
++        let seconds = self.span.map_or(0.0, |(first, last)| {
++            last.duration_since(first).as_secs_f64()
++        });
++        let per_second = |amount: f64| (seconds > 0.0).then(|| round(amount / seconds));
++        let process = &self.process;
++        json!({
++            "window_thread": {
++                "allocs_per_frame": stats(self.allocs.iter().map(|&a| f64::from(a)).collect()),
++                "kib_per_frame": stats(self.bytes.iter().map(|&b| b as f64 / 1024.0).collect()),
++                "frees_per_frame_avg": round(self.frees as f64 / n as f64),
++            },
++            "process": {
++                "allocs_per_s": per_second(process.allocs as f64),
++                "mib_per_s": per_second(process.bytes as f64 / MIB),
++                "frees_per_s": per_second(process.frees as f64),
++                "net_mib": round((process.bytes as f64 - process.freed as f64) / MIB),
++            },
++        })
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::time::Duration;
++
++    fn counts(allocs: u64, bytes: u64, frees: u64, freed: u64) -> Counts {
++        Counts {
++            allocs,
++            bytes,
++            frees,
++            freed,
++        }
++    }
++
++    #[test]
++    fn allocations_are_summarized_per_frame_and_per_second() {
++        let mut stats = AllocStats::default();
++        let start = Instant::now();
++        for (i, a) in [100u64, 200, 300, 400, 1000].into_iter().enumerate() {
++            // Window: 10 blocks kept; process: twice the blocks, 1 MiB per 100, 20 blocks and 1 MiB kept.
++            let window = counts(a, a * 1024, a - 10, 0);
++            let all = counts(
++                2 * a,
++                (2 * a / 100) << 20,
++                2 * a - 20,
++                ((2 * a / 100) - 1) << 20,
++            );
++            stats.record(window, all, start + Duration::from_millis(100 * i as u64));
++        }
++        let alloc = stats.summarize();
++        let window = &alloc["window_thread"];
++        assert_eq!(window["allocs_per_frame"]["avg"], 400.0);
++        assert_eq!(window["allocs_per_frame"]["p50"], 300.0);
++        assert_eq!(window["allocs_per_frame"]["p95"], 1000.0);
++        assert_eq!(window["allocs_per_frame"]["max"], 1000.0);
++        assert_eq!(window["kib_per_frame"]["p50"], 300.0);
++        assert_eq!(window["frees_per_frame_avg"], 390.0);
++        // The first frame only starts the clock: the rates cover the four after it, 0.4 s.
++        let process = &alloc["process"];
++        assert_eq!(process["allocs_per_s"], 9500.0);
++        assert_eq!(process["frees_per_s"], 9300.0);
++        assert_eq!(process["mib_per_s"], 95.0);
++        assert_eq!(process["net_mib"], 4.0);
++        assert_eq!(stats.counts(), [100, 200, 300, 400, 1000]);
++        assert_eq!(stats.bytes().len(), 5);
++    }
++
++    #[test]
++    fn one_frame_has_counts_but_no_rate() {
++        let mut stats = AllocStats::default();
++        stats.record(counts(5, 64, 5, 64), counts(9, 99, 9, 99), Instant::now());
++        let alloc = stats.summarize();
++        assert_eq!(alloc["window_thread"]["allocs_per_frame"]["max"], 5.0);
++        assert!(alloc["process"]["allocs_per_s"].is_null());
++    }
++
++    #[test]
++    fn reset_empties_the_summary_and_a_build_without_counting_has_none() {
++        let mut stats = AllocStats::default();
++        assert!(stats.summary().is_null());
++        stats.record(counts(5, 64, 5, 64), Counts::default(), Instant::now());
++        assert_eq!(stats.summary().is_null(), !ON);
++        stats.reset();
++        assert!(stats.counts().is_empty() && stats.summary().is_null());
++    }
++}
 diff --git a/crates/horizon-client/src/bin/horizon-ctl/commands.rs b/crates/horizon-client/src/bin/horizon-ctl/commands.rs
-index f874080..17f6f1c 100644
+index f874080..260efdd 100644
 --- a/crates/horizon-client/src/bin/horizon-ctl/commands.rs
 +++ b/crates/horizon-client/src/bin/horizon-ctl/commands.rs
-@@ -241,6 +241,16 @@ pub const COMMANDS: &[Cmd] = &[
+@@ -213,6 +213,9 @@ pub const COMMANDS: &[Cmd] = &[
+         mcp: true, local: true),
+     cmd!("status", Session, "status", "game, renderer and streaming state (the scripting socket's original summary)",
+         "Also what F3 shows: the overlay flags, the renderer, chunk streaming and memory.", ["horizon-ctl status"], &[], mcp: true, local: false),
++    cmd!("memory", Session, "memory", "what holds the game's memory: resident set, live heap, columns, entities, players, renderer and GPU memory by resource",
++        "One JSON object; see docs/memory.md. The columns, entities and players need a debug-tools build (otherwise this is an error); allocations per frame come with the alloc-count feature, in stats.",
++        ["horizon-ctl memory > memory.json"], &[], mcp: true, local: false),
+     cmd!("worlds", Session, "worlds", "the saved worlds, newest first: folder, name, mode, last played, version",
+         "folder is what open, world-rename, world-backup and world-delete take.", ["horizon-ctl worlds"], &[], mcp: true, local: false),
+     cmd!("world-rename", Session, "world-rename FOLDER NAME", "rename a world, as Edit World does (its folder stays)",
+@@ -241,6 +244,16 @@ pub const COMMANDS: &[Cmd] = &[
      cmd!("looking-at", Observe, "looking-at", "the block or entity under the crosshair",
          "kind is block, entity or none; a block has pos, state, face, point and distance; an entity has id, type, health and distance.",
          ["horizon-ctl looking-at"], &[], mcp: true, local: false),
@@ -569,6 +1003,41 @@ index 9ba4ff8..6b5c153 100644
  
      #[test]
      fn identity_tracks_order_and_properties_not_gameplay_data() {
+diff --git a/crates/horizon-client/src/control.rs b/crates/horizon-client/src/control.rs
+index 931bcbd..fdc1e1d 100644
+--- a/crates/horizon-client/src/control.rs
++++ b/crates/horizon-client/src/control.rs
+@@ -422,6 +422,7 @@ pub struct FrameStats {
+     gpu: Vec<f32>,
+     /// Milliseconds per frame phase (`PHASES`), one entry per rendered frame.
+     phases: Vec<[f32; PHASES.len()]>,
++    alloc: crate::alloc_stats::AllocStats,
+ }
+ 
+ /// The parts of a frame's CPU time: world streaming and uploads, game ticks,
+@@ -507,6 +508,14 @@ impl FrameStats {
+         self.cpu.clear();
+         self.gpu.clear();
+         self.phases.clear();
++        self.alloc.reset();
++    }
++    /// Counts the allocations since the last rendered frame (an `alloc-count` build).
++    pub fn record_allocs(&mut self) {
++        self.alloc.record_frame();
++    }
++    pub fn alloc(&self) -> &crate::alloc_stats::AllocStats {
++        &self.alloc
+     }
+     pub fn summary(&self) -> serde_json::Value {
+         let mut sorted = self.millis.clone();
+@@ -550,6 +559,7 @@ impl FrameStats {
+             "gpu": percentiles(&self.gpu),
+             "phases_avg_ms": self.phase_average(0.0),
+             "slow_phases_avg_ms": slow_phases,
++            "alloc": self.alloc.summary(),
+         })
+     }
+ }
 diff --git a/crates/horizon-client/src/crafting.rs b/crates/horizon-client/src/crafting.rs
 index c6ce0af..81ae0df 100644
 --- a/crates/horizon-client/src/crafting.rs
@@ -1020,7 +1489,7 @@ index fbb1363..7ed8357 100644
      // target come back with the mob.
      if persistent_anger(m.species()) {
 diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
-index 5d11854..17e7e2f 100644
+index 5d11854..546b68e 100644
 --- a/crates/horizon-client/src/game.rs
 +++ b/crates/horizon-client/src/game.rs
 @@ -43,6 +43,10 @@ mod creaking;
@@ -1051,7 +1520,16 @@ index 5d11854..17e7e2f 100644
  mod jukebox;
  mod kinetics;
  mod lan;
-@@ -177,7 +184,9 @@ mod server_travel;
+@@ -103,6 +110,8 @@ mod lan_waypoints;
+ mod leads;
+ mod level_particles;
+ mod levels;
++#[cfg(feature = "debug-tools")]
++mod memory;
+ mod lightning;
+ mod llamas;
+ mod locator_bar;
+@@ -177,7 +186,9 @@ mod server_travel;
  mod shader_packs;
  mod shelf;
  mod shield;
@@ -1061,7 +1539,7 @@ index 5d11854..17e7e2f 100644
  mod shoulders;
  mod sign_edit;
  mod sniffers;
-@@ -1247,6 +1256,8 @@ struct WorldRest {
+@@ -1247,6 +1258,8 @@ struct WorldRest {
      mob_data: horizon_client::mobs::MobData,
      providers: Providers,
      block_entity_render: horizon_client::block_entity_render::BlockEntityRenderer,
@@ -1070,7 +1548,7 @@ index 5d11854..17e7e2f 100644
      animate: horizon_client::animate_tick::AnimateTables,
      fog: horizon_client::fog::FogTables,
      music: horizon_client::music::MusicTables,
-@@ -1372,6 +1383,8 @@ impl UiResources {
+@@ -1372,6 +1385,8 @@ impl UiResources {
          let started = Instant::now();
          // The textures of the modded client's model dump (mobs/modded), if there is one.
          horizon_client::hud::set_mod_entity_textures(horizon_client::mobs::modded::textures_dir());
@@ -1079,7 +1557,7 @@ index 5d11854..17e7e2f 100644
          let mut atlas = HudAtlas::build_over_with_cap(root, defaults, mod_texture_cap)?;
          atlas.compact_pixels();
          let resources = Self {
-@@ -1589,8 +1602,12 @@ fn select_creative_tab(
+@@ -1589,8 +1604,12 @@ fn select_creative_tab(
      tab: usize,
  ) {
      creative.select(tab);
@@ -1093,7 +1571,7 @@ index 5d11854..17e7e2f 100644
      clicks.skip_release();
  }
  
-@@ -1810,6 +1827,10 @@ struct Game<'a> {
+@@ -1810,6 +1829,10 @@ struct Game<'a> {
      spawn_wait: Vec<(i32, i32)>,
      mobs: Vec<Mob>,
      creatures: creatures::Creatures,
@@ -1104,7 +1582,7 @@ index 5d11854..17e7e2f 100644
      sculk: sculk::SculkState,
      raiding: raids::Raiding,
      attack_ticks: u32,
-@@ -2058,6 +2079,7 @@ struct Game<'a> {
+@@ -2058,6 +2081,7 @@ struct Game<'a> {
      recipe_tables: native_recipes::RecipeTables,
      /// The item panel beside container screens (`game/native_panel.rs`).
      panel: native_panel::Panel,
@@ -1112,7 +1590,7 @@ index 5d11854..17e7e2f 100644
      /// Horizon's own shader pack, while one is picked (`game/native_shaders.rs`).
      native_shaders: native_shaders::NativeShaders,
      /// Meshed sections waiting for an upload budget (Horizon settings).
-@@ -4739,6 +4761,10 @@ impl Game<'_> {
+@@ -4739,6 +4763,10 @@ impl Game<'_> {
                  self.swing_arm();
                  return Ok(true);
              }
@@ -1123,7 +1601,7 @@ index 5d11854..17e7e2f 100644
              if self.use_pumpkin(hit.pos, hit.face, held.as_ref())? {
                  self.swing_arm();
                  return Ok(true);
-@@ -4850,6 +4876,16 @@ impl Game<'_> {
+@@ -4850,6 +4878,16 @@ impl Game<'_> {
          {
              return Ok(false);
          }
@@ -1140,7 +1618,7 @@ index 5d11854..17e7e2f 100644
          // ItemStack.useOn: after the block's own useItemOn/useWithoutItem
          // passed. DebugStickItem.useOn cycles the selected property.
          if let Some(hit) = block_hit
-@@ -5001,6 +5037,11 @@ impl Game<'_> {
+@@ -5001,6 +5039,11 @@ impl Game<'_> {
              return Ok(true);
          };
          let target = [pos.x, pos.y, pos.z];
@@ -1152,7 +1630,7 @@ index 5d11854..17e7e2f 100644
          let state = self.apply_item_block_state(target, state, &stack)?;
          if let Some(entity) = BlockEntity::for_block(&self.res.facts().get(state).name) {
              let key = (target[0], target[1], target[2]);
-@@ -6012,6 +6053,7 @@ impl Game<'_> {
+@@ -6012,6 +6055,7 @@ impl Game<'_> {
          horizon_client::spans::time("postprocess_chunks", || self.postprocess_chunks())?;
          if running {
              horizon_client::spans::time("tick_blocks", || self.tick_blocks())?;
@@ -1160,7 +1638,7 @@ index 5d11854..17e7e2f 100644
          }
          if running {
              horizon_client::spans::time("tick_paintings", || self.tick_paintings());
-@@ -6050,6 +6092,7 @@ impl Game<'_> {
+@@ -6050,6 +6094,7 @@ impl Game<'_> {
                  self.resolve_arrivals();
              });
          }
@@ -1168,7 +1646,7 @@ index 5d11854..17e7e2f 100644
          horizon_client::spans::time("tick_lan", || self.tick_lan(false));
          self.tick_friends();
          horizon_client::spans::time("tick_hand", || self.tick_hand());
-@@ -6853,11 +6896,20 @@ impl Game<'_> {
+@@ -6853,11 +6898,20 @@ impl Game<'_> {
              Screen::DialogWarning => self.draw_dialog_warning(&mut batch),
              Screen::CommandBlock => self.draw_command_block(&mut batch),
              Screen::Inventory => {
@@ -1192,7 +1670,7 @@ index 5d11854..17e7e2f 100644
              }
              Screen::Chat => self.draw_chat_screen(&mut batch),
              Screen::Playing | Screen::Options | Screen::Win => {}
-@@ -7297,6 +7349,7 @@ impl Game<'_> {
+@@ -7297,6 +7351,7 @@ impl Game<'_> {
          self.last_inv_click = None;
      }
      pub(super) fn close_container(&mut self) {
@@ -1200,7 +1678,7 @@ index 5d11854..17e7e2f 100644
          self.mod_browser_closed();
          self.reset_inventory_clicks();
          self.close_station();
-@@ -8035,6 +8088,10 @@ impl Game<'_> {
+@@ -8035,6 +8090,10 @@ impl Game<'_> {
      fn inventory_press(&mut self, right: bool) {
          use horizon_client::container_screen::Target;
          use horizon_client::menu::Input;
@@ -1211,7 +1689,7 @@ index 5d11854..17e7e2f 100644
          if self.mod_menu_press(u8::from(right)) {
              self.inv_clicks.skip_release();
              return;
-@@ -8431,7 +8488,11 @@ impl Game<'_> {
+@@ -8431,7 +8490,11 @@ impl Game<'_> {
          }
      }
      fn click_inventory(&mut self, right: bool) {
@@ -1224,7 +1702,7 @@ index 5d11854..17e7e2f 100644
              return;
          }
          if self.recipe_book_click(right) {
-@@ -8838,6 +8899,7 @@ impl Game<'_> {
+@@ -8838,6 +8901,7 @@ impl Game<'_> {
              // Block entities outside the view frustum are skipped (with a
              // block of margin for models larger than their block).
              let view = self.view_frustum;
@@ -1232,7 +1710,7 @@ index 5d11854..17e7e2f 100644
              // Beams and structure outlines reach far outside their block
              // (BlockEntityRenderer.shouldRenderOffScreen): never culled.
              let off_screen = |state: u32| {
-@@ -8850,18 +8912,18 @@ impl Game<'_> {
+@@ -8850,18 +8914,18 @@ impl Game<'_> {
                          | "minecraft:test_instance_block"
                  )
              };
@@ -1257,7 +1735,7 @@ index 5d11854..17e7e2f 100644
              });
              if self.entity_culler.is_some() || self.pack_ids.is_some() {
                  for block in visible {
-@@ -8879,6 +8941,24 @@ impl Game<'_> {
+@@ -8879,6 +8943,24 @@ impl Game<'_> {
                      .block_entity_render()
                      .render(&scene, visible, &mut out);
              }
@@ -1282,7 +1760,7 @@ index 5d11854..17e7e2f 100644
              self.mark_stage(out.len(), "DESTROY");
              for &(pos, stage) in &cracks {
                  if self.plot_level(pos).is_some() {
-@@ -9871,6 +9951,8 @@ impl Game<'_> {
+@@ -9871,6 +9953,8 @@ impl Game<'_> {
          self.selected = level.selected_slot.clamp(0, 8) as usize;
          self.streaming = streaming;
          self.world = world;
@@ -1291,7 +1769,7 @@ index 5d11854..17e7e2f 100644
          self.inventory = inventory;
          self.save = save;
          self.level = level;
-@@ -10012,6 +10094,8 @@ impl Game<'_> {
+@@ -10012,6 +10096,8 @@ impl Game<'_> {
          world.watched = std::mem::take(&mut self.world.watched);
          self.streaming = streaming;
          self.world = world;
@@ -1300,7 +1778,7 @@ index 5d11854..17e7e2f 100644
          self.save = save;
          self.dim = target;
          self.level.dimension = target.id().to_owned();
-@@ -10258,6 +10342,9 @@ impl Game<'_> {
+@@ -10258,6 +10344,9 @@ impl Game<'_> {
      /// Let go of every entity of the level (saved first): the next world
      /// opened must not inherit them, nor save them as its own.
      fn clear_entities(&mut self) {
@@ -1310,7 +1788,7 @@ index 5d11854..17e7e2f 100644
          self.mobs.clear();
          self.dropped.clear();
          self.orbs.clear();
-@@ -12003,6 +12090,9 @@ impl Game<'_> {
+@@ -12003,6 +12092,9 @@ impl Game<'_> {
      fn creative_origin(batch: &HudBatch) -> (f32, f32) {
          batch.centered_origin(Creative::WIDTH, Creative::HEIGHT)
      }
@@ -1320,7 +1798,7 @@ index 5d11854..17e7e2f 100644
      /// A creative tab's title: `itemGroup.*`, else the export's English title.
      fn creative_tab_title(&self, tab: &horizon_client::creative::Tab) -> String {
          horizon_client::creative::item_group_key(&tab.id)
-@@ -12054,8 +12144,15 @@ impl Game<'_> {
+@@ -12054,8 +12146,15 @@ impl Game<'_> {
          let (ox, oy) = Self::creative_origin(batch);
          let selected = self.creative_screen.selected;
          // Only what is drawn of the tabs: their stacks stay where they are.
@@ -1338,7 +1816,7 @@ index 5d11854..17e7e2f 100644
          let tab_sprite = |t: &horizon_client::creative::Tab, on: bool| {
              format!(
                  "gui/sprites/container/creative_inventory/tab_{}_{}_{}",
-@@ -12073,8 +12170,8 @@ impl Game<'_> {
+@@ -12073,8 +12172,8 @@ impl Game<'_> {
              rgba(16, 16, 16, 160),
          );
          // Unselected tabs behind the panel, then the panel, then the selected tab.
@@ -1349,7 +1827,7 @@ index 5d11854..17e7e2f 100644
                  let (tx, ty) = Creative::tab_position(t);
                  batch.sprite(&self.gui.atlas, &tab_sprite(t, false), ox + tx, oy + ty);
                  let mouse = (self.cursor.0 - ox, self.cursor.1 - oy);
-@@ -12099,7 +12196,7 @@ impl Game<'_> {
+@@ -12099,7 +12198,7 @@ impl Game<'_> {
          }
          let (tx, ty) = Creative::tab_position(tab);
          batch.sprite(&self.gui.atlas, &tab_sprite(tab, true), ox + tx, oy + ty);
@@ -1358,7 +1836,7 @@ index 5d11854..17e7e2f 100644
              let (tx, ty) = Creative::tab_position(t);
              let stack = ItemStack {
                  item: Arc::from(t.icon.as_str()),
-@@ -12117,6 +12214,14 @@ impl Game<'_> {
+@@ -12117,6 +12216,14 @@ impl Game<'_> {
          let atlas = &self.gui.atlas;
          if !tab.inventory {
              let title = self.creative_tab_title(tab);
@@ -1373,7 +1851,7 @@ index 5d11854..17e7e2f 100644
              batch.text(
                  atlas,
                  &title,
-@@ -12126,6 +12231,22 @@ impl Game<'_> {
+@@ -12126,6 +12233,22 @@ impl Game<'_> {
                  false,
              );
          }
@@ -1396,7 +1874,7 @@ index 5d11854..17e7e2f 100644
          if tab.search {
              // CreativeModeInventoryScreen: an unbordered EditBox of 50 at (82, 6).
              let search = &mut self.creative_screen.search;
-@@ -12219,7 +12340,7 @@ impl Game<'_> {
+@@ -12219,7 +12342,7 @@ impl Game<'_> {
                  oy + Creative::SCROLL_Y + self.creative_screen.scroller_offset(),
              );
          }
@@ -1405,7 +1883,7 @@ index 5d11854..17e7e2f 100644
              let (tx, ty) = Creative::tab_position(t);
              if self.cursor.0 >= ox + tx
                  && self.cursor.0 < ox + tx + 26.0
-@@ -12273,6 +12394,9 @@ impl Game<'_> {
+@@ -12273,6 +12396,9 @@ impl Game<'_> {
              && cursor.1 < oy + y + 16.0
      }
      fn click_creative(&mut self, right: bool) {
@@ -1415,7 +1893,7 @@ index 5d11854..17e7e2f 100644
          let Some(size) = self
              .renderer
              .as_ref()
-@@ -12283,16 +12407,29 @@ impl Game<'_> {
+@@ -12283,16 +12409,29 @@ impl Game<'_> {
          let batch = HudBatch::new(size);
          let (ox, oy) = Self::creative_origin(&batch);
          let (cx, cy) = self.cursor;
@@ -1455,7 +1933,7 @@ index 5d11854..17e7e2f 100644
          }
          if self.creative_inventory_open() {
              if Self::creative_trash_hovered(&batch, self.cursor) {
-@@ -13198,6 +13335,16 @@ impl Game<'_> {
+@@ -13198,6 +13337,16 @@ impl Game<'_> {
      }
      /// A key press while a world is open (keyboard or control socket).
      fn key_pressed(&mut self, key: KeyCode) -> Result<()> {
@@ -1472,7 +1950,7 @@ index 5d11854..17e7e2f 100644
          if self.mod_menu_key(key) {
              return Ok(());
          }
-@@ -13966,6 +14113,7 @@ impl ApplicationHandler for Game<'_> {
+@@ -13966,6 +14115,7 @@ impl ApplicationHandler for Game<'_> {
                          }) * wheel_sensitivity
                      };
                      let d = scaled(raw_y) as f32;
@@ -1480,7 +1958,7 @@ index 5d11854..17e7e2f 100644
                      if self.dialog_open() {
                          self.dialog_scroll(d);
                      } else if self.code_of_conduct.is_some() {
-@@ -14349,6 +14497,13 @@ impl ApplicationHandler for Game<'_> {
+@@ -14349,6 +14499,13 @@ impl ApplicationHandler for Game<'_> {
                  WindowEvent::KeyboardInput { event, .. } if self.book.is_some() => {
                      self.book_key(&event)
                  }
@@ -1494,7 +1972,15 @@ index 5d11854..17e7e2f 100644
                  WindowEvent::KeyboardInput { event, .. }
                      if self.screen == Screen::Creative
                          && self.creative_screen.tab().search
-@@ -15082,6 +15237,9 @@ impl<'a> Game<'a> {
+@@ -14743,6 +14900,7 @@ impl ApplicationHandler for Game<'_> {
+                     }
+                     if rendered {
+                         self.frame_stats.record(elapsed.as_secs_f32() * 1000.0);
++                        self.frame_stats.record_allocs();
+                         self.debug_charts.frame_times.log(elapsed.as_nanos() as i64);
+                         if self.frames == 0 {
+                             // The launcher times Play to this line (launcher/src/perf.rs).
+@@ -15082,6 +15240,9 @@ impl<'a> Game<'a> {
              spawn_wait: Vec::new(),
              mobs: Vec::new(),
              creatures: Default::default(),
@@ -1504,7 +1990,7 @@ index 5d11854..17e7e2f 100644
              sculk: Default::default(),
              raiding: Default::default(),
              attack_ticks: 100,
-@@ -15243,6 +15401,7 @@ impl<'a> Game<'a> {
+@@ -15243,6 +15404,7 @@ impl<'a> Game<'a> {
              mods: Default::default(),
              recipe_tables: Default::default(),
              panel: Default::default(),
@@ -1512,7 +1998,7 @@ index 5d11854..17e7e2f 100644
              native_shaders: Default::default(),
              sky_darken_memo: Default::default(),
              persist: Default::default(),
-@@ -16137,8 +16296,34 @@ fn load_world_rest(
+@@ -16137,8 +16299,34 @@ fn load_world_rest(
          horizon_client::mobs::gecko::load(root);
          horizon_client::mobs::modded::load();
          horizon_client::player_anim::load(root);
@@ -1549,7 +2035,7 @@ index 5d11854..17e7e2f 100644
              .into_iter()
              .map(|(k, v)| (k, Arc::new(v)))
              .collect()
-@@ -16150,6 +16335,8 @@ fn load_world_rest(
+@@ -16150,6 +16338,8 @@ fn load_world_rest(
          transformers,
          providers,
          block_entity_render,
@@ -1793,10 +2279,40 @@ index 93815ed..c653775 100644
          }
          self.feedback(Text::tr(
 diff --git a/crates/horizon-client/src/game/control.rs b/crates/horizon-client/src/game/control.rs
-index 8e7774b..cf63c4e 100644
+index 8e7774b..b89c232 100644
 --- a/crates/horizon-client/src/game/control.rs
 +++ b/crates/horizon-client/src/game/control.rs
-@@ -625,6 +625,9 @@ impl Game<'_> {
+@@ -11,6 +11,7 @@ use winit::{event::MouseButton, event_loop::ActiveEventLoop, keyboard::KeyCode};
+ 
+ const HELP: &[&str] = &[
+     "status                         game, player, streaming and renderer state",
++    "memory                         what holds the game's memory (debug-tools builds)",
+     "simulation                     authoritative projectiles in the owner's level",
+     "server-hold on|off             hold simulation and player packets at a control-fixture barrier",
+     "stall MILLISECONDS             stall the window thread (0..5000), leaving transport alive",
+@@ -103,6 +104,10 @@ impl Game<'_> {
+                 summary["frame_ms"] = self.frame_stats.frame_millis().into();
+                 summary["cpu_ms"] = self.frame_stats.cpu_millis().into();
+                 summary["gpu_ms"] = self.frame_stats.gpu_millis().into();
++                if horizon_threads::alloc_count::ON {
++                    summary["alloc_count"] = self.frame_stats.alloc().counts().into();
++                    summary["alloc_bytes"] = self.frame_stats.alloc().bytes().into();
++                }
+             }
+             let _ = flight.reply.send(summary.to_string());
+         }
+@@ -241,6 +246,10 @@ impl Game<'_> {
+             }
+             "sculk" => Ok(Some(self.sculk_command(&words)?)),
+             "status" => Ok(Some(self.control_status())),
++            #[cfg(feature = "debug-tools")]
++            "memory" => Ok(Some(self.memory_value())),
++            #[cfg(not(feature = "debug-tools"))]
++            "memory" => Err("memory needs a build with the debug-tools feature".into()),
+             "stall" => {
+                 let millis: u64 = arg(1)?.parse()?;
+                 if millis > 5000 {
+@@ -625,6 +634,9 @@ impl Game<'_> {
                      return ok();
                  }
                  match self.screen {
@@ -1806,7 +2322,7 @@ index 8e7774b..cf63c4e 100644
                      Screen::Chat => self.chat_type(text),
                      Screen::CommandBlock => self.command_block_type(text),
                      Screen::Options => self.ui.options.type_text(&self.gui.atlas, text),
-@@ -1090,6 +1093,8 @@ impl Game<'_> {
+@@ -1090,6 +1102,8 @@ impl Game<'_> {
                  .map(|e| self.shown_name_tags(glam::DVec3::from_array(e))),
          });
          status["steering_wheel_server"] = self.steering_wheel_server();
@@ -1815,7 +2331,7 @@ index 8e7774b..cf63c4e 100644
          status["lod"] = lod;
          let (target, sampled) = self.lod.as_ref().map_or((0, 0), |lod| lod.progress());
          status["lod"]["target_tiles"] = target.into();
-@@ -1119,12 +1124,25 @@ impl Game<'_> {
+@@ -1119,12 +1133,25 @@ impl Game<'_> {
          if let Some(remote) = self.remote.as_ref().filter(|r| !r.sublevels.is_empty()) {
              let mut plots: Vec<_> = remote.sublevels.tracked_levels().collect();
              plots.sort_unstable_by_key(|(id, _)| *id);
@@ -3221,6 +3737,19 @@ index 6e8cd9f..4152620 100644
                  K::WindCharge | K::BreezeWindCharge => (0.3125, 0.0),
                  K::LargeFireball { .. } => (1.0, 0.85),
              };
+diff --git a/crates/horizon-client/src/game/dedicated/status.rs b/crates/horizon-client/src/game/dedicated/status.rs
+index a2ec4c1..48b6016 100644
+--- a/crates/horizon-client/src/game/dedicated/status.rs
++++ b/crates/horizon-client/src/game/dedicated/status.rs
+@@ -41,6 +41,8 @@ impl Game<'_> {
+         while let Some(request) = self.control.as_ref().and_then(|c| c.try_recv()) {
+             let reply = match request.line.trim().split_once(' ') {
+                 _ if request.line.trim() == "server-status" => self.server_status(state),
++                #[cfg(feature = "debug-tools")]
++                _ if request.line.trim() == "memory" => self.memory_value(),
+                 Some(("console", line)) => {
+                     // Command feedback is logged as system chat; the reply carries the text alone.
+                     let output: Vec<String> = capture_log(|| self.console_command(state, line))
 diff --git a/crates/horizon-client/src/game/dispenser.rs b/crates/horizon-client/src/game/dispenser.rs
 index 5413cce..58ff255 100644
 --- a/crates/horizon-client/src/game/dispenser.rs
@@ -6708,7 +7237,7 @@ index 74f82c9..89072c8 100644
  
  pub static MILLSTONE: AnimBlockSpec = AnimBlockSpec {
 diff --git a/crates/horizon-client/src/game/lan.rs b/crates/horizon-client/src/game/lan.rs
-index 36bdb13..435910e 100644
+index 36bdb13..5650076 100644
 --- a/crates/horizon-client/src/game/lan.rs
 +++ b/crates/horizon-client/src/game/lan.rs
 @@ -391,6 +391,19 @@ fn mob_meta(
@@ -6731,8 +7260,17 @@ index 36bdb13..435910e 100644
      // AgeableMob.DATA_BABY_ID (and Zombie's, Piglin's).
      if let Some(index) = baby_index(kind) {
          if m.is_baby() {
+@@ -1567,6 +1580,8 @@ impl Game<'_> {
+                 host.hub.block_event(pos, b0, b1, state);
+             }
+             let entities = states.as_slice();
++            #[cfg(feature = "state-digest")]
++            self.state_digest_tick(&host.hub, state.as_ref(), entities);
+             // An entity that left the level since the last tick (a snowball
+             // that hit) is dropped by the tracker below: its event goes out
+             // first, as `Level.broadcastEntityEvent` precedes the discard.
 diff --git a/crates/horizon-client/src/game/levels.rs b/crates/horizon-client/src/game/levels.rs
-index 6a7b88e..47df828 100644
+index 6a7b88e..ba6c31f 100644
 --- a/crates/horizon-client/src/game/levels.rs
 +++ b/crates/horizon-client/src/game/levels.rs
 @@ -80,6 +80,9 @@ pub(super) struct Parked {
@@ -6745,7 +7283,37 @@ index 6a7b88e..47df828 100644
      raiding: Raiding,
      sculk: SculkState,
      creaking: CreakingState,
-@@ -179,6 +182,9 @@ impl Game<'_> {
+@@ -123,6 +126,29 @@ impl Levels {
+     }
+ }
+ 
++#[cfg(feature = "debug-tools")]
++impl Levels {
++    /// The worlds of the levels not in place (`horizon-ctl memory`).
++    pub(super) fn parked_worlds(&self) -> impl Iterator<Item = &World> {
++        self.parked.values().map(|level| &level.world)
++    }
++
++    /// Adds the entities of the levels not in place to `counts` (`horizon-ctl memory`).
++    pub(super) fn count_parked_entities(&self, counts: &mut super::memory::EntityCounts) {
++        for level in self.parked.values() {
++            super::memory::count_level(
++                counts,
++                &level.mobs,
++                &level.dropped,
++                &level.orbs,
++                &level.projectiles,
++                &level.carts,
++                &level.boats,
++            );
++        }
++    }
++}
++
+ impl Game<'_> {
+     /// A new level for `dim`, opened from the save (`MinecraftServer.createLevels`).
+     fn open_level(&self, dim: Dim) -> Result<Parked> {
+@@ -179,6 +205,9 @@ impl Game<'_> {
              lan_entity_events: Vec::new(),
              lan_critical_hits: Vec::new(),
              anims: Default::default(),
@@ -6755,7 +7323,7 @@ index 6a7b88e..47df828 100644
              raiding: Default::default(),
              sculk: Default::default(),
              creaking: Default::default(),
-@@ -190,6 +196,9 @@ impl Game<'_> {
+@@ -190,6 +219,9 @@ impl Game<'_> {
      fn swap_level(&mut self, p: &mut Parked) {
          use std::mem::swap;
          swap(&mut self.world, &mut p.world);
@@ -6765,6 +7333,229 @@ index 6a7b88e..47df828 100644
          swap(&mut self.streaming, &mut p.streaming);
          let mut locator = self.end.locator();
          swap(&mut locator, &mut p.locator);
+diff --git a/crates/horizon-client/src/game/memory.rs b/crates/horizon-client/src/game/memory.rs
+new file mode 100644
+index 0000000..3900bde
+--- /dev/null
++++ b/crates/horizon-client/src/game/memory.rs
+@@ -0,0 +1,217 @@
++//! `horizon-ctl memory` (feature `debug-tools`): gathers what the running game
++//! holds, for `horizon_client::memory_report` to assemble. Every census here
++//! walks live structures on the game thread; an integrated server's side is
++//! gathered on the server thread (`Integrated::call`) and costs a tick's wait.
++use super::{Game, Mob};
++use horizon_client::{
++    fast_hash::FxHashSet,
++    memory_report::{
++        ColumnTotals, EntityRow, GpuInput, Inputs, PlayerRow, ProcessInput, RendererInput,
++        SharedTotals, build, to_value,
++    },
++    world::World,
++};
++use serde_json::Value;
++use std::{collections::BTreeMap, sync::Arc, sync::atomic::Ordering};
++
++/// The columns of `worlds`, each section counted once however many columns
++/// (or levels) share it, and the address of every distinct section.
++fn census<'a>(worlds: impl IntoIterator<Item = &'a World>) -> (ColumnTotals, FxHashSet<usize>) {
++    let mut totals = ColumnTotals::default();
++    let mut seen = FxHashSet::default();
++    for world in worlds {
++        for chunk in world.chunks.values() {
++            totals.columns += 1;
++            for section in &chunk.sections {
++                totals.sections += 1;
++                if seen.insert(Arc::as_ptr(section) as usize) {
++                    totals.unique_sections += 1;
++                    totals.heap_bytes += section.heap_bytes() as u64;
++                }
++            }
++        }
++    }
++    (totals, seen)
++}
++
++/// The sections of `worlds` whose addresses are in `others`, each once.
++fn shared<'a>(
++    worlds: impl IntoIterator<Item = &'a World>,
++    others: &FxHashSet<usize>,
++) -> SharedTotals {
++    let mut seen = FxHashSet::default();
++    let mut totals = SharedTotals::default();
++    for world in worlds {
++        for chunk in world.chunks.values() {
++            for section in &chunk.sections {
++                let at = Arc::as_ptr(section) as usize;
++                if others.contains(&at) && seen.insert(at) {
++                    totals.sections += 1;
++                    totals.heap_bytes += section.heap_bytes() as u64;
++                }
++            }
++        }
++    }
++    totals
++}
++
++/// Entity counts and record sizes (the struct only, not what its fields own).
++pub(super) type EntityCounts = BTreeMap<String, (usize, u64)>;
++
++fn add(counts: &mut EntityCounts, id: &str, n: usize, each: usize) {
++    if n == 0 {
++        return;
++    }
++    let row = counts.entry(id.to_owned()).or_default();
++    row.0 += n;
++    row.1 += (n * each) as u64;
++}
++
++/// One level's entities: its mobs by type and the loose kinds by their counts.
++pub(super) fn count_level<Item, Orb, Projectile, Cart, Boat>(
++    counts: &mut EntityCounts,
++    mobs: &[Mob],
++    dropped: &[Item],
++    orbs: &[Orb],
++    projectiles: &[Projectile],
++    carts: &[Cart],
++    boats: &[Boat],
++) {
++    for mob in mobs.iter().filter(|m| !m.removed) {
++        add(counts, &mob.kind.id, 1, size_of::<Mob>());
++    }
++    add(counts, "item", dropped.len(), size_of::<Item>());
++    add(counts, "experience_orb", orbs.len(), size_of::<Orb>());
++    add(
++        counts,
++        "projectile",
++        projectiles.len(),
++        size_of::<Projectile>(),
++    );
++    add(counts, "minecart", carts.len(), size_of::<Cart>());
++    add(counts, "boat", boats.len(), size_of::<Boat>());
++}
++
++/// A serving game's own parts, gathered where the server runs.
++struct ServerSide {
++    columns: ColumnTotals,
++    addresses: FxHashSet<usize>,
++    entities: Vec<EntityRow>,
++    players: Vec<PlayerRow>,
++}
++
++impl Game<'_> {
++    fn all_worlds(&self) -> impl Iterator<Item = &World> {
++        std::iter::once(&self.world).chain(self.levels.parked_worlds())
++    }
++
++    fn entity_rows(&self) -> Vec<EntityRow> {
++        let mut counts = EntityCounts::new();
++        count_level(
++            &mut counts,
++            &self.mobs,
++            &self.dropped,
++            &self.orbs,
++            &self.creatures.projectiles,
++            &self.carts,
++            &self.boats,
++        );
++        self.levels.count_parked_entities(&mut counts);
++        counts
++            .into_iter()
++            .map(|(id, (n, bytes))| (id, n, bytes))
++            .collect()
++    }
++
++    fn player_rows(&self) -> Vec<PlayerRow> {
++        self.lan.as_ref().map_or_else(Vec::new, |host| {
++            host.hub
++                .guests
++                .iter()
++                .map(|g| PlayerRow {
++                    name: g.name.clone(),
++                    queued_bytes: g.sender.pending.load(Ordering::Relaxed) as u64,
++                    chunks_waiting: g.chunk_queue.len(),
++                    chunks_sent: g.sent_chunks.len(),
++                })
++                .collect()
++        })
++    }
++
++    /// This game's own server parts: it is a dedicated server, or the single-player server thread.
++    fn server_side(&self) -> ServerSide {
++        let (columns, addresses) = census(self.all_worlds());
++        ServerSide {
++            columns,
++            addresses,
++            entities: self.entity_rows(),
++            players: self.player_rows(),
++        }
++    }
++
++    fn renderer_input(&self) -> Option<RendererInput> {
++        let r = self.renderer.as_ref()?;
++        let [section_arenas, section_vertices] = r.section_vertex_bytes();
++        let gpu = r.device.generate_allocator_report().map(|report| GpuInput {
++            allocated: report.total_allocated_bytes,
++            reserved: report.total_reserved_bytes,
++            resources: report
++                .allocations
++                .iter()
++                .map(|a| (a.name.clone(), a.size))
++                .collect(),
++        });
++        Some(RendererInput {
++            section_arenas,
++            section_vertices,
++            far_tiles: self.lod.as_ref().map(|lod| lod.stats()),
++            gpu,
++        })
++    }
++
++    pub(super) fn memory_value(&self) -> Value {
++        let dedicated = self.options.dedicated.is_some();
++        let server = if dedicated {
++            Some(self.server_side())
++        } else {
++            self.integrated
++                .as_ref()
++                .and_then(|i| i.call(|g| g.server_side()))
++        };
++        let window = (!dedicated).then(|| census(self.all_worlds()));
++        let shared = match (&window, &server) {
++            (Some(_), Some(s)) => Some(shared(self.all_worlds(), &s.addresses)),
++            _ => None,
++        };
++        let process = horizon_threads::process_memory();
++        let peak = horizon_threads::peak_memory();
++        let mut inputs = Inputs {
++            mode: match (dedicated, self.integrated.is_some()) {
++                (true, _) => "dedicated",
++                (false, true) => "integrated",
++                (false, false) => "client",
++            },
++            render_distance: self.streaming.radius,
++            process: ProcessInput {
++                resident: process.map(|p| p.working_set_bytes),
++                private: process.and_then(|p| p.private_bytes),
++                peak_resident: peak.map(|p| p.working_set_bytes),
++                peak_private: peak.map(|p| p.private_bytes),
++                system_available: horizon_threads::available_memory(),
++                live_heap: horizon_threads::live_heap(),
++                heap_peak: horizon_threads::heap_peak(),
++            },
++            client_columns: window.map(|w| w.0),
++            shared,
++            renderer: self.renderer_input(),
++            alloc: horizon_threads::alloc_count::ON.then(horizon_threads::alloc_count::process),
++            ..Inputs::default()
++        };
++        if let Some(server) = server {
++            inputs.server_columns = Some(server.columns);
++            inputs.entities = Some(server.entities);
++            inputs.players = Some(server.players);
++        }
++        to_value(&build(inputs))
++    }
++}
 diff --git a/crates/horizon-client/src/game/mod_menus.rs b/crates/horizon-client/src/game/mod_menus.rs
 index 969c227..680bd36 100644
 --- a/crates/horizon-client/src/game/mod_menus.rs
@@ -6861,18 +7652,21 @@ index 18af808..bd4177e 100644
          } else if let Some(b) = self.boats.iter().find(|b| b.id == id) {
              b.entity_type()
 diff --git a/crates/horizon-client/src/game/remote.rs b/crates/horizon-client/src/game/remote.rs
-index c996b59..6fe2643 100644
+index c996b59..c3732bd 100644
 --- a/crates/horizon-client/src/game/remote.rs
 +++ b/crates/horizon-client/src/game/remote.rs
-@@ -6,6 +6,7 @@
+@@ -6,7 +6,10 @@
  //! clicks). The player still moves with the local physics, as the vanilla
  //! client predicts its own movement; the server stays authoritative for
  //! everything else.
 +mod creative_items;
  mod sable_motion;
++#[cfg(feature = "state-digest")]
++mod state_digest_client;
  mod steering_wheel;
  
-@@ -24,7 +25,7 @@ use horizon_client::{
+ use super::create_contraption::burst;
+@@ -24,7 +27,7 @@ use horizon_client::{
      hud::HudBatch,
      items::ItemStack,
      menu::Input,
@@ -6881,7 +7675,7 @@ index c996b59..6fe2643 100644
      motion::{MotionWorld, PlayerMotion},
      net::{Event, Session},
      save::SaveDir,
-@@ -150,6 +151,7 @@ pub(super) struct Remote {
+@@ -150,6 +153,7 @@ pub(super) struct Remote {
      pub brand: String,
      /// The server announced it runs mods' quiet commands.
      pub quiet_commands: bool,
@@ -6889,7 +7683,7 @@ index c996b59..6fe2643 100644
      /// Content block definitions the server pushed on `horizon:modsync`
      /// (ModSync phase 1): how many arrived. Phase 1 does not apply them.
      pub modsync_blocks: usize,
-@@ -176,6 +178,7 @@ pub(super) struct Remote {
+@@ -176,6 +180,7 @@ pub(super) struct Remote {
      temperature: Option<horizon_client::homeostatic::Temperature>,
      pub(super) sable_dimension: Option<String>,
      pub(super) wheel_enabled: bool,
@@ -6897,7 +7691,7 @@ index c996b59..6fe2643 100644
      wheel: steering_wheel::Input,
      wheel_server: Option<([i32; 3], bool)>,
      deck_rider: horizon_client::sublevel::DeckRider,
-@@ -373,6 +376,54 @@ fn generic_menu_rows(slots: usize) -> usize {
+@@ -373,6 +378,54 @@ fn generic_menu_rows(slots: usize) -> usize {
      slots.div_ceil(9)
  }
  
@@ -6952,7 +7746,7 @@ index c996b59..6fe2643 100644
  fn face_direction(face: [i32; 3]) -> u8 {
      match face {
          [0, -1, 0] => 0,
-@@ -647,6 +698,8 @@ impl Game<'_> {
+@@ -647,6 +700,8 @@ impl Game<'_> {
          self.apply_settings();
          self.clear_waypoints();
          self.boss_overlay.reset();
@@ -6961,7 +7755,7 @@ index c996b59..6fe2643 100644
          self.remote = Some(Remote {
              waystones: Default::default(),
              menu_registries: Default::default(),
-@@ -660,6 +713,7 @@ impl Game<'_> {
+@@ -660,6 +715,7 @@ impl Game<'_> {
              session,
              brand: "unknown".into(),
              quiet_commands: false,
@@ -6969,7 +7763,7 @@ index c996b59..6fe2643 100644
              modsync_blocks: 0,
              builtin: Arc::new(builtin),
              lang,
-@@ -682,6 +736,7 @@ impl Game<'_> {
+@@ -682,6 +738,7 @@ impl Game<'_> {
              temperature: None,
              sable_dimension: None,
              wheel_enabled: false,
@@ -6977,7 +7771,7 @@ index c996b59..6fe2643 100644
              wheel: Default::default(),
              wheel_server: None,
              deck_rider: Default::default(),
-@@ -788,6 +843,8 @@ impl Game<'_> {
+@@ -788,6 +845,8 @@ impl Game<'_> {
          if let Some(mut r) = self.remote.take() {
              r.session.disconnect();
          }
@@ -6986,7 +7780,7 @@ index c996b59..6fe2643 100644
          self.gui.atlas.object_skins.clear();
          self.server_packs_disconnect();
          self.code_of_conduct = None;
-@@ -1257,6 +1314,11 @@ impl Game<'_> {
+@@ -1257,6 +1316,11 @@ impl Game<'_> {
                          remote.quiet_commands = true;
                      }
                  }
@@ -6998,7 +7792,7 @@ index c996b59..6fe2643 100644
                  // ModSync phase 1: the count is kept on the remote for the
                  // UI and diagnostics; the definitions are not applied yet.
                  Event::ModSync(count) => {
-@@ -1269,6 +1331,11 @@ impl Game<'_> {
+@@ -1269,6 +1333,11 @@ impl Game<'_> {
                          r.wheel_enabled = enabled;
                      }
                  }
@@ -7010,7 +7804,7 @@ index c996b59..6fe2643 100644
                  Event::SableNegotiated => {
                      if let Some(remote) = &mut self.remote {
                          remote.sublevels.enable();
-@@ -1456,6 +1523,8 @@ impl Game<'_> {
+@@ -1456,6 +1525,8 @@ impl Game<'_> {
              })
              .unwrap_or_default();
          let registry = self.pack.assets.registry;
@@ -7019,7 +7813,7 @@ index c996b59..6fe2643 100644
          if let Some(r) = self.remote.as_mut() {
              let modded_767 =
                  r.session.probed.lock().unwrap().as_ref().map(|&(p, _)| p) == Some(767);
-@@ -1467,12 +1536,23 @@ impl Game<'_> {
+@@ -1467,12 +1538,23 @@ impl Game<'_> {
              if modded_767 {
                  if let Some(builtin) = super::server_states::builtin(&r.builtin) {
                      r.builtin = Arc::new(builtin);
@@ -7043,7 +7837,7 @@ index c996b59..6fe2643 100644
      }
      /// Switch to a (possibly new) dimension: a fresh client level.
      fn enter_remote_dimension(&mut self, spawn: &play::SpawnInfo, keep_world: bool) {
-@@ -2020,22 +2100,49 @@ impl Game<'_> {
+@@ -2020,22 +2102,49 @@ impl Game<'_> {
          }
          Some(t)
      }
@@ -7101,7 +7895,7 @@ index c996b59..6fe2643 100644
          };
          let mob_type = mob_type.or_else(|| self.stand_in_mob_type(kind));
          if kind == "minecraft:ender_dragon" {
-@@ -2057,6 +2164,7 @@ impl Game<'_> {
+@@ -2057,6 +2166,7 @@ impl Game<'_> {
              });
          }
          if let Some(t) = mob_type {
@@ -7109,7 +7903,7 @@ index c996b59..6fe2643 100644
              let mut mob = Mob::new(id as u32, t, at, head);
              super::remote_mob_data::client_defaults(&mut mob);
              (mob.yaw, mob.previous_yaw) = (yaw, yaw);
-@@ -2284,6 +2392,7 @@ impl Game<'_> {
+@@ -2284,6 +2394,7 @@ impl Game<'_> {
          self.turn_remote_projectile(id, rotation);
      }
      fn remove_entity(&mut self, id: i32) {
@@ -7117,7 +7911,7 @@ index c996b59..6fe2643 100644
          // Entity.setRemoved detaches every passenger, even when no empty
          // SetPassengers packet preceded the vehicle's removal. Otherwise
          // mobs and other players keep their passenger pose after it is gone.
-@@ -2318,7 +2427,7 @@ impl Game<'_> {
+@@ -2318,7 +2429,7 @@ impl Game<'_> {
          }
      }
      /// Map a menu slot to Horizon's inventory screen slot ids.
@@ -7126,7 +7920,7 @@ index c996b59..6fe2643 100644
          let s = usize::try_from(slot).ok()?;
          // A container of `n` slots, then the inventory and the hotbar.
          let slots = |n: usize| -> Option<usize> {
-@@ -2761,6 +2870,29 @@ impl Game<'_> {
+@@ -2761,6 +2872,29 @@ impl Game<'_> {
                      Err(err) => log::debug!("NeoForge menu data payload: {err}"),
                  }
              }
@@ -7156,7 +7950,7 @@ index c996b59..6fe2643 100644
              C::CustomPayload(p) if horizon_client::net::is_mod_menu_channel(&p.channel) => {
                  self.mod_menu_payload(&p.channel, &p.data);
              }
-@@ -3052,25 +3184,42 @@ impl Game<'_> {
+@@ -3052,25 +3186,42 @@ impl Game<'_> {
              }
              C::SetEntityData(p) => {
                  if let Some(remote) = self.remote.as_mut()
@@ -7211,7 +8005,7 @@ index c996b59..6fe2643 100644
                      }
                  }
                  self.sync_transporter_context();
-@@ -3726,7 +3875,9 @@ impl Game<'_> {
+@@ -3726,7 +3877,9 @@ impl Game<'_> {
                  }
                  3 => {
                      let mode = p.param as i32;
@@ -7221,7 +8015,7 @@ index c996b59..6fe2643 100644
                      if let Some(r) = self.remote.as_mut() {
                          r.game_mode = mode;
                      }
-@@ -3748,7 +3899,9 @@ impl Game<'_> {
+@@ -3748,7 +3901,9 @@ impl Game<'_> {
                  _ => {}
              },
              C::PlayerAbilities(p) => {
@@ -7231,7 +8025,7 @@ index c996b59..6fe2643 100644
                  if let Some(r) = self.remote.as_mut() {
                      r.abilities = Some(p);
                  }
-@@ -3762,11 +3915,11 @@ impl Game<'_> {
+@@ -3762,11 +3917,11 @@ impl Game<'_> {
                  }
              }
              C::ContainerSetContent(p) => {
@@ -7245,7 +8039,7 @@ index c996b59..6fe2643 100644
                  if let Some(r) = self.remote.as_mut() {
                      if p.container == 0 {
                          r.inventory_state_id = p.state;
-@@ -3815,7 +3968,7 @@ impl Game<'_> {
+@@ -3815,7 +3970,7 @@ impl Game<'_> {
              }
              C::ContainerSetSlot(p) => {
                  let active = self.remote_menu_id();
@@ -7254,7 +8048,16 @@ index c996b59..6fe2643 100644
                      return Ok(());
                  }
                  if let Some(r) = self.remote.as_mut() {
-@@ -5959,16 +6112,8 @@ impl Game<'_> {
+@@ -4903,6 +5058,8 @@ impl Game<'_> {
+     /// One client tick while connected (Minecraft.tick with a ClientLevel).
+     pub(super) fn tick_remote(&mut self) -> Result<()> {
+         self.tick_remote_level()?;
++        #[cfg(feature = "state-digest")]
++        self.state_digest_client_tick();
+         self.tick_mod_menu();
+         // Client mods tick on any server, single player's own included.
+         horizon_client::spans::time("r_native", || self.native_tick());
+@@ -5959,16 +6116,8 @@ impl Game<'_> {
              out.push(packet);
          }
          // Creative inventory edits are sent slot by slot (SetCreativeModeSlot).
@@ -7273,7 +8076,7 @@ index c996b59..6fe2643 100644
          for packet in out {
              self.send(packet);
          }
-@@ -5991,6 +6136,18 @@ impl Game<'_> {
+@@ -5991,6 +6140,18 @@ impl Game<'_> {
              r.synced = stacks;
          }
      }
@@ -7292,7 +8095,7 @@ index c996b59..6fe2643 100644
      /// The slots a server packet changed since `before` are as the server has them; the
      /// others keep what was last sent, so a creative click made since still goes out.
      fn remote_synced_since(&mut self, before: &[Option<ItemStack>]) {
-@@ -6600,6 +6757,35 @@ impl Game<'_> {
+@@ -6600,6 +6761,35 @@ impl Game<'_> {
          if self.keys.contains(&KeyCode::ShiftLeft) && hands_full {
              return (InteractionResult::Pass, DryUse::default());
          }
@@ -7328,7 +8131,7 @@ index c996b59..6fe2643 100644
          if self.jukebox_takes(hit.pos, held) {
              return (InteractionResult::Success, DryUse::default());
          }
-@@ -7636,6 +7822,7 @@ impl Game<'_> {
+@@ -7636,6 +7826,7 @@ impl Game<'_> {
          self.remote_close_local();
      }
      fn remote_close_local(&mut self) {
@@ -7336,7 +8139,7 @@ index c996b59..6fe2643 100644
          self.recipe_ui.reset_screen();
          if let Some(r) = self.remote.as_mut() {
              r.menu = None;
-@@ -7732,6 +7919,9 @@ impl Game<'_> {
+@@ -7732,6 +7923,9 @@ impl Game<'_> {
      }
  
      fn remote_open_screen(&mut self, p: play::OpenScreen, extra: &[u8]) {
@@ -7346,7 +8149,7 @@ index c996b59..6fe2643 100644
          // A new RecipeBookComponent owns fresh ghost slots and an overlay,
          // even when the server replaces a menu without a close packet.
          self.recipe_ui.reset_screen();
-@@ -7807,53 +7997,22 @@ impl Game<'_> {
+@@ -7807,53 +8001,22 @@ impl Game<'_> {
              self.remote_open_merchant(p.container, title);
              return;
          }
@@ -7412,7 +8215,7 @@ index c996b59..6fe2643 100644
              r.menu_title = Some(title);
          }
          self.craft_size = if menu == "minecraft:crafting" { 3 } else { 2 };
-@@ -8237,6 +8396,29 @@ fn mark_synced(
+@@ -8237,6 +8400,29 @@ fn mark_synced(
      }
  }
  
@@ -7442,7 +8245,7 @@ index c996b59..6fe2643 100644
  /// InventoryMenu's slot for entry `i` of `creative_sync_stacks`: the hotbar is 36..=44, the
  /// main inventory 9..=35, the off hand 45 and the armour 5..=8 (head first).
  fn creative_sync_slot(i: usize) -> i16 {
-@@ -8403,6 +8585,12 @@ type DryUse = (DryChanges, Vec<DrySound>);
+@@ -8403,6 +8589,12 @@ type DryUse = (DryChanges, Vec<DrySound>);
  /// Where `BlockItem.place` on the dry level placed, and the blocks it set.
  type DryPlace = (horizon_core::position::BlockPos, DryChanges);
  
@@ -7455,7 +8258,7 @@ index c996b59..6fe2643 100644
  /// The blocks a guest's hand flips that its use predicts (and hears at once): a wooden or
  /// copper door, trapdoor or fence gate, a lever or a button. An iron door or trapdoor has
  /// no hand use.
-@@ -8867,13 +9055,32 @@ fn stand_in_mob(kind: &str) -> Option<&'static str> {
+@@ -8867,13 +9059,32 @@ fn stand_in_mob(kind: &str) -> Option<&'static str> {
  #[cfg(test)]
  mod tests {
      use super::{
@@ -7491,7 +8294,7 @@ index c996b59..6fe2643 100644
      #[test]
      fn mob_interpolation_without_a_handler_leaves_no_result() {
          let mut out = MobInterpolationInput {
-@@ -9358,6 +9565,39 @@ mod tests {
+@@ -9358,6 +9569,39 @@ mod tests {
          );
      }
  
@@ -7531,7 +8334,7 @@ index c996b59..6fe2643 100644
      #[test]
      fn generic_menu_rows_round_up_and_names_round_trip() {
          assert_eq!(generic_menu_rows(0), 0);
-@@ -9413,6 +9653,26 @@ mod tests {
+@@ -9413,6 +9657,26 @@ mod tests {
          assert_eq!(Game::menu_slot("inventory", 46), None);
      }
  
@@ -7697,6 +8500,125 @@ index 0000000..1c76846
 +        assert!(items.is_empty());
 +        record_ingredients(&[&usable], registered, &mut items);
 +        assert_eq!(items, HashSet::from(["test:working_part".to_owned()]));
++    }
++}
+diff --git a/crates/horizon-client/src/game/remote/sable_motion.rs b/crates/horizon-client/src/game/remote/sable_motion.rs
+index c6cdd96..6b5fb40 100644
+--- a/crates/horizon-client/src/game/remote/sable_motion.rs
++++ b/crates/horizon-client/src/game/remote/sable_motion.rs
+@@ -107,6 +107,12 @@ impl EntityDeck {
+         Some((level, [previous, *local]))
+     }
+ 
++    /// The entity's position in its ship's plot space as this client shows it.
++    #[cfg(feature = "state-digest")]
++    pub(super) fn view_local(&self) -> Option<[f64; 3]> {
++        self.local.map(DVec3::to_array)
++    }
++
+     fn retire(&mut self) {
+         // The client loses the pose, but the next short delta still starts
+         // from the last packet position, even while the plot is out of view.
+diff --git a/crates/horizon-client/src/game/remote/state_digest_client.rs b/crates/horizon-client/src/game/remote/state_digest_client.rs
+new file mode 100644
+index 0000000..a35e4d3
+--- /dev/null
++++ b/crates/horizon-client/src/game/remote/state_digest_client.rs
+@@ -0,0 +1,96 @@
++// SPDX-License-Identifier: LGPL-3.0-or-later
++//! The client's side of the state digest: what this client shows of every tracked entity, the ships
++//! and its own player, as one line per entity each time the client's game time moves. Compare it to
++//! the server's detail lines with `tools/state_digest_mp_diff.py`.
++use super::Game;
++use glam::DVec3;
++use horizon_client::state_digest::{
++    EntityRecord, Placement, ShipFrame, client_sink, entity_line, place, ship_line,
++};
++use std::collections::HashMap;
++
++impl Game<'_> {
++    pub(in crate::game) fn state_digest_client_tick(&mut self) {
++        let Some(sink) = client_sink() else {
++            return;
++        };
++        let Some(r) = self.remote.as_ref() else {
++            return;
++        };
++        let tick = self.world.game_time;
++        let mut sink = sink.lock().unwrap();
++        if sink.last_tick == Some(tick) {
++            return;
++        }
++        sink.last_tick = Some(tick);
++
++        let mut frames: Vec<ShipFrame> = r
++            .sublevels
++            .tracked_levels()
++            .map(|(id, level)| ShipFrame {
++                id,
++                plot: level.plot(),
++                bounds: level.bounds(),
++                pose: level.logical_pose(),
++            })
++            .collect();
++        frames.sort_by_key(|f| f.id);
++        let frame = |id: u128| frames.iter().find(|f| f.id == id);
++
++        let mob_positions: HashMap<i32, [f64; 3]> = self
++            .mobs
++            .iter()
++            .map(|m| (m.id as i32, [m.position.x, m.position.y, m.position.z]))
++            .collect();
++        let mut records: Vec<EntityRecord> = r
++            .entities
++            .iter()
++            .map(|(&id, tracked)| {
++                let seen = r.entity_decks.get(&id).and_then(|deck| {
++                    let ship = frame(deck.id?)?;
++                    Some(Placement::on_ship(ship, deck.view_local()?))
++                });
++                let placement = seen.unwrap_or_else(|| {
++                    place(
++                        mob_positions.get(&id).copied().unwrap_or(tracked.position),
++                        &frames,
++                    )
++                });
++                EntityRecord {
++                    id,
++                    kind: tracked.kind.clone(),
++                    placement,
++                    velocity: [0.0; 3],
++                    rotation: [0.0; 2],
++                }
++            })
++            .collect();
++        if let Some(p) = self.player.as_ref() {
++            let world = p.position.components();
++            let placement = r.deck_rider.support.and_then(frame).map_or_else(
++                || place(world, &frames),
++                |ship| Placement {
++                    world,
++                    deck: Some((ship.id, ship.pose.to_plot(DVec3::from(world)).to_array())),
++                },
++            );
++            records.push(EntityRecord {
++                id: r.entity_id,
++                kind: "minecraft:player".to_owned(),
++                placement,
++                velocity: [0.0; 3],
++                rotation: [self.yaw, self.pitch],
++            });
++        }
++        records.sort_by_key(|e| e.id);
++
++        let mut text = String::new();
++        for e in &records {
++            text.push_str(&entity_line(tick, e));
++        }
++        for ship in &frames {
++            text.push_str(&ship_line(tick, ship));
++        }
++        sink.write(&text);
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/remote_mob_data.rs b/crates/horizon-client/src/game/remote_mob_data.rs
@@ -8337,10 +9259,10 @@ index 0000000..ea86267
 +}
 diff --git a/crates/horizon-client/src/game/ships.rs b/crates/horizon-client/src/game/ships.rs
 new file mode 100644
-index 0000000..cdb521c
+index 0000000..5c7b5fb
 --- /dev/null
 +++ b/crates/horizon-client/src/game/ships.rs
-@@ -0,0 +1,613 @@
+@@ -0,0 +1,616 @@
 +//! Native server-side ships, only with `HORIZON_NATIVE_FLIGHT=1` in the server's environment:
 +//! `sable assemble` moves blocks into a ship whose blocks live in a sub-level plot, and every
 +//! server tick flies the ships and shows them to the players in the level as sub-level packets.
@@ -8380,6 +9302,9 @@ index 0000000..cdb521c
 +const USAGE: &str = "Native flight supports: sable assemble area x1 y1 z1 x2 y2 z2, \
 +                     sable info @l, sable teleport @l x y z [yaw [pitch]], \
 +                     sable paused [true|false], sable forceload add @l";
++
++#[cfg(feature = "state-digest")]
++mod state_digest;
 +
 +/// Whether this server process flies ships (`HORIZON_NATIVE_FLIGHT=1`).
 +pub(super) fn native_flight() -> bool {
@@ -8952,6 +9877,100 @@ index 0000000..cdb521c
 +        craft.changed.insert((pos[0] >> 4, pos[2] >> 4));
 +        craft.refresh(registry);
 +        Ok(Text::tr("commands.setblock.success", &[&pos[0], &pos[1], &pos[2]]))
++    }
++}
+diff --git a/crates/horizon-client/src/game/ships/state_digest.rs b/crates/horizon-client/src/game/ships/state_digest.rs
+new file mode 100644
+index 0000000..433b909
+--- /dev/null
++++ b/crates/horizon-client/src/game/ships/state_digest.rs
+@@ -0,0 +1,88 @@
++// SPDX-License-Identifier: LGPL-3.0-or-later
++//! The server's side of the state digest: one hash line per level tick and, with
++//! `HORIZON_STATE_DIGEST_DETAIL=1`, a line per entity and ship keyed by the game time.
++//! Derived from Horizon's `state_digest.rs`; the shared parts are in `horizon_client::state_digest`.
++use super::super::Game;
++use horizon_client::{
++    lan::{
++        entity::EntityState,
++        hub::{HostState, Hub},
++    },
++    state_digest::{
++        EntityRecord, ShipFrame, combine, digest_line, entity_hash, entity_line, place,
++        server_sink, ship_hash, ship_line,
++    },
++};
++
++impl Game<'_> {
++    /// The end of one level's network tick: `states` are the entities guests track, the players
++    /// are the hub's guests in this level and the host.
++    pub(in crate::game) fn state_digest_tick(
++        &self,
++        hub: &Hub,
++        host: Option<&HostState>,
++        states: &[EntityState],
++    ) {
++        let Some(sink) = server_sink() else {
++            return;
++        };
++        let frames: Vec<ShipFrame> = self
++            .ships
++            .list
++            .iter()
++            .map(|craft| ShipFrame {
++                id: craft.id,
++                plot: craft.plot,
++                bounds: craft.bounds,
++                pose: craft.pose(),
++            })
++            .collect();
++        let mut entities: Vec<EntityRecord> = states
++            .iter()
++            .map(|e| EntityRecord {
++                id: e.id,
++                kind: e.kind.clone(),
++                placement: place(e.position, &frames),
++                velocity: e.velocity,
++                rotation: [e.yaw, e.pitch],
++            })
++            .collect();
++        let mut players: Vec<EntityRecord> = hub
++            .guests
++            .iter()
++            .filter(|g| hub.here(g))
++            .map(|g| (g.entity_id, g.position, [g.yaw, g.pitch]))
++            .chain(host.map(|h| (h.entity_id, h.position, [h.yaw, h.pitch])))
++            .map(|(id, position, rotation)| EntityRecord {
++                id,
++                kind: "minecraft:player".to_owned(),
++                placement: place(position, &frames),
++                velocity: [0.0; 3],
++                rotation,
++            })
++            .collect();
++        entities.sort_by_key(|e| e.id);
++        players.sort_by_key(|e| e.id);
++
++        let tick = self.world.game_time;
++        let line = digest_line(
++            tick,
++            self.dim.id(),
++            combine(entities.iter().map(entity_hash).collect()),
++            combine(players.iter().map(entity_hash).collect()),
++            combine(frames.iter().map(ship_hash).collect()),
++            self.next_entity,
++        );
++        let mut sink = sink.lock().unwrap();
++        let mut text = line;
++        if sink.detail {
++            for e in players.iter().chain(&entities) {
++                text.push_str(&entity_line(tick, e));
++            }
++            for ship in &frames {
++                text.push_str(&ship_line(tick, ship));
++            }
++        }
++        sink.write(&text);
 +    }
 +}
 diff --git a/crates/horizon-client/src/game/spill.rs b/crates/horizon-client/src/game/spill.rs
@@ -13328,10 +14347,18 @@ index 26164a8..9dd8e15 100644
                  let Some(tag) = tag else {
                      continue;
 diff --git a/crates/horizon-client/src/lib.rs b/crates/horizon-client/src/lib.rs
-index 62a203c..a05008c 100644
+index 62a203c..a858405 100644
 --- a/crates/horizon-client/src/lib.rs
 +++ b/crates/horizon-client/src/lib.rs
-@@ -60,6 +60,8 @@ pub mod friends_screen;
+@@ -2,6 +2,7 @@
+ //! bindings between the validated simulation pieces and the game loop.
+ #![forbid(unsafe_code)]
+ pub mod advancements;
++pub mod alloc_stats;
+ pub mod ambience;
+ pub mod animate_tick;
+ pub mod arrows;
+@@ -60,6 +61,8 @@ pub mod friends_screen;
  pub mod furnace;
  pub mod game_mode_switcher;
  pub mod game_rules_screen;
@@ -13340,7 +14367,11 @@ index 62a203c..a05008c 100644
  pub mod gizmos;
  pub mod gossip;
  pub mod health;
-@@ -80,6 +82,7 @@ pub mod merchant;
+@@ -77,9 +80,11 @@ pub mod lookalike;
+ pub mod locator_bar;
+ pub mod menu;
+ pub mod merchant;
++pub mod memory_report;
  pub mod mobs;
  pub mod mod_content;
  pub mod modsync;
@@ -13348,6 +14379,597 @@ index 62a203c..a05008c 100644
  pub mod motion;
  pub mod multiplayer;
  pub mod music;
+@@ -113,6 +118,8 @@ pub mod shadows;
+ pub mod spear;
+ pub mod spectator_menu;
+ pub mod sprint;
++#[cfg(feature = "state-digest")]
++pub mod state_digest;
+ pub mod stations;
+ pub mod stopwatches;
+ pub mod structure_blocks;
+diff --git a/crates/horizon-client/src/memory_report.rs b/crates/horizon-client/src/memory_report.rs
+new file mode 100644
+index 0000000..a64f272
+--- /dev/null
++++ b/crates/horizon-client/src/memory_report.rs
+@@ -0,0 +1,576 @@
++//! `horizon-ctl memory`: what holds the game's memory, by category. The pure
++//! half: the report's shape, rounding and arithmetic, built from plain numbers
++//! the game gathers (`game/memory.rs`, feature `debug-tools`). See docs/memory.md.
++//!
++//! Modelled on upstream Horizon's `horizon-ctl memory` (MIT era, commit
++//! 7942b6d4c3), reduced to what this tree can measure.
++use horizon_threads::alloc_count::Counts;
++use serde::Serialize;
++use serde_json::Value;
++
++const MIB: f64 = 1048576.0;
++/// Entity types and players listed apart; the rest only count in the totals.
++pub const TOP_ENTITY_TYPES: usize = 30;
++pub const TOP_PLAYERS: usize = 50;
++/// GPU resources listed by name.
++pub const TOP_GPU_RESOURCES: usize = 40;
++
++/// Bytes as megabytes (MiB) rounded to a tenth.
++pub fn mb(bytes: u64) -> f64 {
++    (bytes as f64 / MIB * 10.0).round() / 10.0
++}
++
++fn mb_signed(bytes: i128) -> f64 {
++    (bytes as f64 / MIB * 10.0).round() / 10.0
++}
++
++/// `whole - named` in megabytes (negative where the parts overlap), `None` without `whole`.
++pub fn remainder(whole: Option<u64>, named: u64) -> Option<f64> {
++    whole.map(|whole| mb_signed(i128::from(whole) - i128::from(named)))
++}
++
++/// The `limit` rows with the biggest value first, ties by name.
++pub fn biggest<T: Ord + Copy>(mut rows: Vec<(String, T)>, limit: usize) -> Vec<(String, T)> {
++    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
++    rows.truncate(limit);
++    rows
++}
++
++/// What the loaded columns of a game's levels hold.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub struct ColumnTotals {
++    pub columns: usize,
++    /// Section slots, shared ones counted for every column that has them.
++    pub sections: usize,
++    /// Distinct sections (by address); `heap_bytes` counts each once.
++    pub unique_sections: usize,
++    pub heap_bytes: u64,
++}
++
++/// Sections both the window and its server thread hold.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub struct SharedTotals {
++    pub sections: usize,
++    pub heap_bytes: u64,
++}
++
++/// One kind of entity: registry id, how many, estimated record bytes.
++pub type EntityRow = (String, usize, u64);
++
++/// One connected player of a serving game.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct PlayerRow {
++    pub name: String,
++    /// Bytes waiting in the player's send queue.
++    pub queued_bytes: u64,
++    pub chunks_waiting: usize,
++    pub chunks_sent: usize,
++}
++
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++pub struct GpuInput {
++    pub allocated: u64,
++    pub reserved: u64,
++    /// Resource name and bytes, any order; equal names are added up.
++    pub resources: Vec<(String, u64)>,
++}
++
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++pub struct RendererInput {
++    pub section_arenas: u64,
++    pub section_vertices: u64,
++    pub far_tiles: Option<(usize, usize)>,
++    pub gpu: Option<GpuInput>,
++}
++
++/// Process-wide counters; `None` where the platform has none.
++#[derive(Clone, Copy, Debug, Default)]
++pub struct ProcessInput {
++    pub resident: Option<u64>,
++    pub private: Option<u64>,
++    pub peak_resident: Option<u64>,
++    pub peak_private: Option<u64>,
++    pub system_available: Option<u64>,
++    pub live_heap: u64,
++    pub heap_peak: u64,
++}
++
++/// Everything the report is made of.
++#[derive(Clone, Debug, Default)]
++pub struct Inputs {
++    /// `integrated` (a window with a server thread), `dedicated` (no window) or
++    /// `client` (a window alone, as when joining a remote server).
++    pub mode: &'static str,
++    pub render_distance: i32,
++    pub process: ProcessInput,
++    pub client_columns: Option<ColumnTotals>,
++    pub server_columns: Option<ColumnTotals>,
++    pub shared: Option<SharedTotals>,
++    pub entities: Option<Vec<EntityRow>>,
++    pub players: Option<Vec<PlayerRow>>,
++    pub renderer: Option<RendererInput>,
++    /// The process's allocation counts, in an `alloc-count` build.
++    pub alloc: Option<Counts>,
++}
++
++#[derive(Serialize)]
++pub struct Columns {
++    total_mb: f64,
++    columns: usize,
++    sections: usize,
++    unique_sections: usize,
++}
++
++impl Columns {
++    fn new(c: &ColumnTotals) -> Self {
++        Self {
++            total_mb: mb(c.heap_bytes),
++            columns: c.columns,
++            sections: c.sections,
++            unique_sections: c.unique_sections,
++        }
++    }
++}
++
++#[derive(Serialize)]
++pub struct Shared {
++    sections: usize,
++    mb: f64,
++}
++
++#[derive(Serialize)]
++pub struct Process {
++    resident_mb: Option<f64>,
++    private_mb: Option<f64>,
++    peak_resident_mb: Option<f64>,
++    peak_private_mb: Option<f64>,
++    system_available_mb: Option<f64>,
++}
++
++/// The game's own counting allocator (`horizon_threads::CountingAllocator`).
++#[derive(Serialize)]
++pub struct Allocator {
++    live_heap_mb: f64,
++    peak_heap_mb: f64,
++    /// Resident memory outside the live heap: allocator slack, stacks, mapped
++    /// files and the GPU driver's host memory.
++    outside_heap_mb: Option<f64>,
++}
++
++#[derive(Serialize)]
++pub struct Entities {
++    count: usize,
++    total_mb: f64,
++    /// The `TOP_ENTITY_TYPES` types holding the most bytes: id, count, megabytes.
++    by_type: Vec<(String, usize, f64)>,
++}
++
++#[derive(Serialize)]
++pub struct Players {
++    count: usize,
++    queued_mb: f64,
++    /// Name and megabytes waiting to be sent, the biggest first.
++    send_queue: Vec<(String, f64)>,
++    chunks_waiting: Vec<(String, usize)>,
++    chunks_sent: Vec<(String, usize)>,
++}
++
++#[derive(Serialize)]
++pub struct Gpu {
++    allocated_mb: f64,
++    reserved_mb: f64,
++    by_label_mb: Vec<(String, f64)>,
++}
++
++#[derive(Serialize)]
++pub struct FarTiles {
++    active: usize,
++    cached: usize,
++}
++
++#[derive(Serialize)]
++pub struct Renderer {
++    section_arenas_mb: f64,
++    section_vertices_mb: f64,
++    far_tiles: Option<FarTiles>,
++    /// Video memory, not RAM; `null` where the backend has no allocator report.
++    gpu: Option<Gpu>,
++}
++
++#[derive(Serialize)]
++pub struct AllocTotals {
++    allocs: u64,
++    allocated_mb: f64,
++    frees: u64,
++    freed_mb: f64,
++    net_mb: f64,
++}
++
++/// `horizon-ctl memory`'s reply. Every `*_mb` is rounded to a tenth; the
++/// parts' bytes are summed unrounded. A part this game cannot measure is `null`.
++#[derive(Serialize)]
++pub struct MemoryReport {
++    mode: &'static str,
++    process: Process,
++    allocator: Allocator,
++    render_distance: i32,
++    client_columns: Option<Columns>,
++    server_columns: Option<Columns>,
++    shared_with_server: Option<Shared>,
++    entities: Option<Entities>,
++    players: Option<Players>,
++    renderer: Option<Renderer>,
++    alloc: Option<AllocTotals>,
++    /// The columns (shared sections once), entities' records and send queues together.
++    named_mb: f64,
++    /// Resident memory minus `named_mb`: what no census reaches.
++    unattributed_mb: Option<f64>,
++    /// Live heap minus `named_mb`: what no census reaches, without the memory outside the heap.
++    heap_unnamed_mb: f64,
++}
++
++fn entities(rows: Vec<EntityRow>) -> (Entities, u64) {
++    let count = rows.iter().map(|r| r.1).sum();
++    let bytes: u64 = rows.iter().map(|r| r.2).sum();
++    let ranked = biggest(
++        rows.iter()
++            .map(|(id, _, bytes)| (id.clone(), *bytes))
++            .collect(),
++        TOP_ENTITY_TYPES,
++    );
++    let by_type = ranked
++        .into_iter()
++        .map(|(id, bytes)| {
++            let n = rows.iter().find(|r| r.0 == id).map_or(0, |r| r.1);
++            (id, n, mb(bytes))
++        })
++        .collect();
++    let report = Entities {
++        count,
++        total_mb: mb(bytes),
++        by_type,
++    };
++    (report, bytes)
++}
++
++fn players(rows: Vec<PlayerRow>) -> (Players, u64) {
++    let queued: u64 = rows.iter().map(|p| p.queued_bytes).sum();
++    let top = |key: fn(&PlayerRow) -> u64| {
++        biggest(
++            rows.iter().map(|p| (p.name.clone(), key(p))).collect(),
++            TOP_PLAYERS,
++        )
++    };
++    let report = Players {
++        count: rows.len(),
++        queued_mb: mb(queued),
++        send_queue: top(|p| p.queued_bytes)
++            .into_iter()
++            .map(|(name, bytes)| (name, mb(bytes)))
++            .collect(),
++        chunks_waiting: top(|p| p.chunks_waiting as u64)
++            .into_iter()
++            .map(|(name, n)| (name, n as usize))
++            .collect(),
++        chunks_sent: top(|p| p.chunks_sent as u64)
++            .into_iter()
++            .map(|(name, n)| (name, n as usize))
++            .collect(),
++    };
++    (report, queued)
++}
++
++fn gpu(input: GpuInput) -> Gpu {
++    let mut merged: Vec<(String, u64)> = Vec::new();
++    for (name, bytes) in input.resources {
++        let name = if name.is_empty() {
++            "unnamed".to_owned()
++        } else {
++            name
++        };
++        match merged.iter_mut().find(|row| row.0 == name) {
++            Some(row) => row.1 += bytes,
++            None => merged.push((name, bytes)),
++        }
++    }
++    Gpu {
++        allocated_mb: mb(input.allocated),
++        reserved_mb: mb(input.reserved),
++        by_label_mb: biggest(merged, TOP_GPU_RESOURCES)
++            .into_iter()
++            .map(|(name, bytes)| (name, mb(bytes)))
++            .collect(),
++    }
++}
++
++/// Assembles the report.
++pub fn build(inputs: Inputs) -> MemoryReport {
++    let p = inputs.process;
++    let mut named = 0u64;
++    let client = inputs.client_columns.as_ref();
++    let server = inputs.server_columns.as_ref();
++    named += client.map_or(0, |c| c.heap_bytes) + server.map_or(0, |c| c.heap_bytes);
++    named = named.saturating_sub(inputs.shared.map_or(0, |s| s.heap_bytes));
++    let entities = inputs.entities.map(|rows| {
++        let (report, bytes) = entities(rows);
++        named += bytes;
++        report
++    });
++    let players = inputs.players.map(|rows| {
++        let (report, bytes) = players(rows);
++        named += bytes;
++        report
++    });
++    let renderer = inputs.renderer.map(|r| Renderer {
++        section_arenas_mb: mb(r.section_arenas),
++        section_vertices_mb: mb(r.section_vertices),
++        far_tiles: r
++            .far_tiles
++            .map(|(active, cached)| FarTiles { active, cached }),
++        gpu: r.gpu.map(gpu),
++    });
++    MemoryReport {
++        mode: inputs.mode,
++        process: Process {
++            resident_mb: p.resident.map(mb),
++            private_mb: p.private.map(mb),
++            peak_resident_mb: p.peak_resident.map(mb),
++            peak_private_mb: p.peak_private.map(mb),
++            system_available_mb: p.system_available.map(mb),
++        },
++        allocator: Allocator {
++            live_heap_mb: mb(p.live_heap),
++            peak_heap_mb: mb(p.heap_peak),
++            outside_heap_mb: p
++                .resident
++                .and_then(|resident| remainder(Some(resident), p.live_heap)),
++        },
++        render_distance: inputs.render_distance,
++        client_columns: client.map(Columns::new),
++        server_columns: server.map(Columns::new),
++        shared_with_server: inputs.shared.map(|s| Shared {
++            sections: s.sections,
++            mb: mb(s.heap_bytes),
++        }),
++        entities,
++        players,
++        renderer,
++        alloc: inputs.alloc.map(|c| AllocTotals {
++            allocs: c.allocs,
++            allocated_mb: mb(c.bytes),
++            frees: c.frees,
++            freed_mb: mb(c.freed),
++            net_mb: mb_signed(i128::from(c.bytes) - i128::from(c.freed)),
++        }),
++        named_mb: mb(named),
++        unattributed_mb: remainder(p.resident, named),
++        heap_unnamed_mb: remainder(Some(p.live_heap), named).unwrap_or(0.0),
++    }
++}
++
++/// The report as JSON, for the control socket.
++pub fn to_value(report: &MemoryReport) -> Value {
++    serde_json::to_value(report).unwrap_or(Value::Null)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use serde_json::json;
++
++    const MIB_U: u64 = 1 << 20;
++
++    #[test]
++    fn megabytes_round_to_a_tenth() {
++        assert_eq!(mb(0), 0.0);
++        assert_eq!(mb(MIB_U), 1.0);
++        assert_eq!(mb(MIB_U * 3 / 2), 1.5);
++        // 0.04 MiB rounds down, 0.06 MiB up.
++        assert_eq!(mb(MIB_U * 4 / 100), 0.0);
++        assert_eq!(mb(MIB_U * 6 / 100), 0.1);
++    }
++
++    #[test]
++    fn the_remainder_is_whole_minus_named_and_may_be_negative() {
++        assert_eq!(remainder(Some(900 * MIB_U), 600 * MIB_U), Some(300.0));
++        assert_eq!(remainder(Some(10 * MIB_U), 25 * MIB_U), Some(-15.0));
++        assert_eq!(remainder(None, 5), None);
++    }
++
++    #[test]
++    fn the_biggest_rows_come_first_with_ties_by_name() {
++        let rows = vec![
++            ("b".to_string(), 2),
++            ("a".to_string(), 2),
++            ("c".to_string(), 9),
++        ];
++        let names: Vec<_> = biggest(rows, 2).into_iter().map(|r| r.0).collect();
++        assert_eq!(names, ["c", "a"]);
++    }
++
++    fn full() -> Inputs {
++        Inputs {
++            mode: "integrated",
++            render_distance: 12,
++            process: ProcessInput {
++                resident: Some(900 * MIB_U),
++                private: Some(1000 * MIB_U),
++                peak_resident: Some(950 * MIB_U),
++                peak_private: None,
++                system_available: Some(4096 * MIB_U),
++                live_heap: 700 * MIB_U,
++                heap_peak: 720 * MIB_U,
++            },
++            client_columns: Some(ColumnTotals {
++                columns: 100,
++                sections: 2400,
++                unique_sections: 2000,
++                heap_bytes: 200 * MIB_U,
++            }),
++            server_columns: Some(ColumnTotals {
++                columns: 120,
++                sections: 2880,
++                unique_sections: 2800,
++                heap_bytes: 250 * MIB_U,
++            }),
++            shared: Some(SharedTotals {
++                sections: 1500,
++                heap_bytes: 100 * MIB_U,
++            }),
++            entities: Some(vec![
++                ("minecraft:cow".to_owned(), 4, 2 * MIB_U),
++                ("minecraft:pig".to_owned(), 1, MIB_U),
++            ]),
++            players: Some(vec![
++                PlayerRow {
++                    name: "small".to_owned(),
++                    queued_bytes: MIB_U,
++                    chunks_waiting: 9,
++                    chunks_sent: 100,
++                },
++                PlayerRow {
++                    name: "big".to_owned(),
++                    queued_bytes: 3 * MIB_U,
++                    chunks_waiting: 1,
++                    chunks_sent: 50,
++                },
++            ]),
++            renderer: Some(RendererInput {
++                section_arenas: 64 * MIB_U,
++                section_vertices: 40 * MIB_U,
++                far_tiles: Some((3, 7)),
++                gpu: Some(GpuInput {
++                    allocated: 300 * MIB_U,
++                    reserved: 400 * MIB_U,
++                    resources: vec![
++                        ("atlas".to_owned(), 100 * MIB_U),
++                        (String::new(), MIB_U),
++                        (String::new(), MIB_U),
++                    ],
++                }),
++            }),
++            alloc: None,
++        }
++    }
++
++    #[test]
++    fn named_parts_count_shared_sections_once_and_leave_the_rest_unattributed() {
++        let value = to_value(&build(full()));
++        // 200 + 250 - 100 shared + 3 entities + 4 queued.
++        assert_eq!(value["named_mb"], 357.0);
++        assert_eq!(value["unattributed_mb"], 543.0);
++        assert_eq!(value["heap_unnamed_mb"], 343.0);
++        assert_eq!(value["allocator"]["outside_heap_mb"], 200.0);
++    }
++
++    #[test]
++    fn the_json_has_the_documented_shape() {
++        let value = to_value(&build(full()));
++        assert_eq!(value["mode"], "integrated");
++        assert_eq!(value["render_distance"], 12);
++        assert_eq!(value["process"]["resident_mb"], 900.0);
++        assert!(value["process"]["peak_private_mb"].is_null());
++        assert_eq!(value["client_columns"]["unique_sections"], 2000);
++        assert_eq!(
++            value["shared_with_server"],
++            json!({ "sections": 1500, "mb": 100.0 })
++        );
++        assert_eq!(value["entities"]["count"], 5);
++        assert_eq!(
++            value["entities"]["by_type"],
++            json!([["minecraft:cow", 4, 2.0], ["minecraft:pig", 1, 1.0]])
++        );
++        assert_eq!(value["players"]["count"], 2);
++        assert_eq!(
++            value["players"]["send_queue"],
++            json!([["big", 3.0], ["small", 1.0]])
++        );
++        assert_eq!(
++            value["players"]["chunks_waiting"],
++            json!([["small", 9], ["big", 1]])
++        );
++        assert_eq!(
++            value["renderer"]["far_tiles"],
++            json!({ "active": 3, "cached": 7 })
++        );
++        assert_eq!(
++            value["renderer"]["gpu"]["by_label_mb"],
++            json!([["atlas", 100.0], ["unnamed", 2.0]])
++        );
++        assert!(value["alloc"].is_null());
++    }
++
++    #[test]
++    fn a_client_without_a_server_has_nulls_and_still_reports_the_process() {
++        let inputs = Inputs {
++            mode: "client",
++            process: ProcessInput {
++                resident: Some(500 * MIB_U),
++                live_heap: 400 * MIB_U,
++                ..ProcessInput::default()
++            },
++            client_columns: Some(ColumnTotals {
++                heap_bytes: 50 * MIB_U,
++                ..ColumnTotals::default()
++            }),
++            ..Inputs::default()
++        };
++        let value = to_value(&build(inputs));
++        for key in [
++            "server_columns",
++            "shared_with_server",
++            "entities",
++            "players",
++            "renderer",
++            "alloc",
++        ] {
++            assert!(value[key].is_null(), "{key}");
++        }
++        assert_eq!(value["named_mb"], 50.0);
++        assert_eq!(value["unattributed_mb"], 450.0);
++    }
++
++    #[test]
++    fn no_resident_counter_means_no_unattributed_figure() {
++        let value = to_value(&build(Inputs::default()));
++        assert!(value["unattributed_mb"].is_null());
++        assert!(value["allocator"]["outside_heap_mb"].is_null());
++        assert_eq!(value["named_mb"], 0.0);
++    }
++
++    #[test]
++    fn allocation_totals_report_net_growth() {
++        let inputs = Inputs {
++            alloc: Some(Counts {
++                allocs: 10,
++                bytes: 5 * MIB_U,
++                frees: 4,
++                freed: 2 * MIB_U,
++            }),
++            ..Inputs::default()
++        };
++        let value = to_value(&build(inputs));
++        assert_eq!(value["alloc"]["net_mb"], 3.0);
++        assert_eq!(value["alloc"]["allocs"], 10);
++    }
++}
 diff --git a/crates/horizon-client/src/mobs.rs b/crates/horizon-client/src/mobs.rs
 index 07a17ae..9322831 100644
 --- a/crates/horizon-client/src/mobs.rs
@@ -22667,6 +24289,362 @@ index 49c3556..0756505 100644
 +        assert!(decode_snapshot(&payload(1, &[bad_ang])).is_err());
 +    }
  }
+diff --git a/crates/horizon-client/src/state_digest.rs b/crates/horizon-client/src/state_digest.rs
+new file mode 100644
+index 0000000..6102085
+--- /dev/null
++++ b/crates/horizon-client/src/state_digest.rs
+@@ -0,0 +1,350 @@
++// SPDX-License-Identifier: LGPL-3.0-or-later
++//! Per-tick state digest (`state-digest` feature, `HORIZON_STATE_DIGEST=<file>`).
++//!
++//! Derived from Horizon's `state_digest.rs` (LGPL-3.0-or-later, see `THIRD_PARTY_NOTICES.md`): one
++//! line of hashes per level tick, and with `HORIZON_STATE_DIGEST_DETAIL=1` a line per entity. On top
++//! of that, entities and ships carry the frame they are in, so a server's dump and a client's dump
++//! of the same ship flight can be compared position by position (`tools/state_digest_mp_diff.py`).
++//!
++//! This file holds the pure parts: the sink, the hashes, the frames and the line formats. The
++//! server's and the client's collectors live next to the state they read.
++use crate::{
++    sable::{Bounds, Plot, plot_from_chunk},
++    sublevel::SubLevelPose,
++};
++use glam::DVec3;
++use std::{
++    hash::{DefaultHasher, Hash, Hasher},
++    io::Write,
++    path::PathBuf,
++    sync::{Mutex, OnceLock},
++};
++
++pub const ENV: &str = "HORIZON_STATE_DIGEST";
++pub const ENV_DETAIL: &str = "HORIZON_STATE_DIGEST_DETAIL";
++/// The client's dump file; `<HORIZON_STATE_DIGEST>.client` when unset.
++pub const ENV_CLIENT: &str = "HORIZON_STATE_DIGEST_CLIENT";
++/// How far outside a ship's block box a point still counts as on its deck.
++const HULL_MARGIN: f64 = 1.0;
++
++pub struct Sink {
++    out: std::io::BufWriter<std::fs::File>,
++    pub detail: bool,
++    /// The last game time the owner wrote, so a frozen level writes once.
++    pub last_tick: Option<i64>,
++}
++
++impl Sink {
++    pub fn write(&mut self, text: &str) {
++        let _ = self.out.write_all(text.as_bytes());
++        let _ = self.out.flush();
++    }
++}
++
++fn open(path: Option<PathBuf>) -> Option<Mutex<Sink>> {
++    let file = std::fs::File::create(path?).ok()?;
++    Some(Mutex::new(Sink {
++        out: std::io::BufWriter::new(file),
++        detail: std::env::var(ENV_DETAIL).is_ok_and(|v| v == "1"),
++        last_tick: None,
++    }))
++}
++
++/// The server's digest and entity lines, if `HORIZON_STATE_DIGEST` names a file.
++pub fn server_sink() -> Option<&'static Mutex<Sink>> {
++    static SINK: OnceLock<Option<Mutex<Sink>>> = OnceLock::new();
++    SINK.get_or_init(|| open(std::env::var_os(ENV).map(PathBuf::from)))
++        .as_ref()
++}
++
++/// The client's entity lines.
++pub fn client_sink() -> Option<&'static Mutex<Sink>> {
++    static SINK: OnceLock<Option<Mutex<Sink>>> = OnceLock::new();
++    SINK.get_or_init(|| {
++        let path = std::env::var_os(ENV_CLIENT).map(PathBuf::from).or_else(|| {
++            let mut path = std::env::var_os(ENV)?;
++            path.push(".client");
++            Some(PathBuf::from(path))
++        });
++        open(path)
++    })
++    .as_ref()
++}
++
++/// A ship's frame as a collector sees it.
++#[derive(Clone, Copy, Debug)]
++pub struct ShipFrame {
++    pub id: u128,
++    pub plot: Plot,
++    /// The blocks' box in plot coordinates, inclusive.
++    pub bounds: Bounds,
++    pub pose: SubLevelPose,
++}
++
++/// Where an entity is: in the world, and on a ship's deck if it is.
++#[derive(Clone, Copy, Debug, PartialEq)]
++pub struct Placement {
++    pub world: [f64; 3],
++    /// The ship's id and the entity's position in the ship's plot space.
++    pub deck: Option<(u128, [f64; 3])>,
++}
++
++impl Placement {
++    pub fn on_ship(ship: &ShipFrame, deck: [f64; 3]) -> Self {
++        Self {
++            world: ship.pose.to_world(DVec3::from(deck)).to_array(),
++            deck: Some((ship.id, deck)),
++        }
++    }
++}
++
++/// `position` is either a world position or a point in a ship's plot space (what a server holds
++/// for a rider): the placement either way.
++pub fn place(position: [f64; 3], ships: &[ShipFrame]) -> Placement {
++    let point = DVec3::from(position);
++    let plot = plot_from_chunk(point.x.floor() as i32 >> 4, point.z.floor() as i32 >> 4);
++    if let Some(plot) = plot {
++        return ships.iter().find(|ship| ship.plot == plot).map_or(
++            Placement {
++                world: position,
++                deck: None,
++            },
++            |ship| Placement::on_ship(ship, position),
++        );
++    }
++    for ship in ships {
++        let deck = ship.pose.to_plot(point);
++        let inside = (0..3).all(|i| {
++            let (min, max) = (
++                f64::from(ship.bounds.min[i]),
++                f64::from(ship.bounds.max[i]) + 1.0,
++            );
++            (min - HULL_MARGIN..=max + HULL_MARGIN).contains(&deck[i])
++        });
++        if inside {
++            return Placement {
++                world: position,
++                deck: Some((ship.id, deck.to_array())),
++            };
++        }
++    }
++    Placement {
++        world: position,
++        deck: None,
++    }
++}
++
++/// One entity at one tick.
++#[derive(Clone, Debug, PartialEq)]
++pub struct EntityRecord {
++    pub id: i32,
++    pub kind: String,
++    pub placement: Placement,
++    pub velocity: [f64; 3],
++    /// Yaw and pitch.
++    pub rotation: [f32; 2],
++}
++
++fn hasher() -> DefaultHasher {
++    DefaultHasher::new()
++}
++
++fn hash_vec3(h: &mut impl Hasher, v: [f64; 3]) {
++    for c in v {
++        c.to_bits().hash(h);
++    }
++}
++
++pub fn entity_hash(e: &EntityRecord) -> u64 {
++    let mut h = hasher();
++    e.id.hash(&mut h);
++    e.kind.hash(&mut h);
++    hash_vec3(&mut h, e.placement.world);
++    hash_vec3(&mut h, e.velocity);
++    for r in e.rotation {
++        r.to_bits().hash(&mut h);
++    }
++    h.finish()
++}
++
++pub fn ship_hash(ship: &ShipFrame) -> u64 {
++    let mut h = hasher();
++    ship.id.hash(&mut h);
++    hash_vec3(&mut h, ship.pose.position);
++    for c in ship.pose.rotation {
++        c.to_bits().hash(&mut h);
++    }
++    hash_vec3(&mut h, ship.pose.rotation_point);
++    h.finish()
++}
++
++/// A group's hash and count: the same set in any order gives the same hash.
++pub fn combine(mut hashes: Vec<u64>) -> (usize, u64) {
++    hashes.sort_unstable();
++    let mut h = hasher();
++    hashes.hash(&mut h);
++    (hashes.len(), h.finish())
++}
++
++fn triple(v: [f64; 3]) -> String {
++    format!("{},{},{}", v[0], v[1], v[2])
++}
++
++/// The tick's hash line; `tools/state_digest_compare.py` reads it.
++pub fn digest_line(
++    tick: i64,
++    dim: &str,
++    entities: (usize, u64),
++    players: (usize, u64),
++    ships: (usize, u64),
++    next_entity: u32,
++) -> String {
++    format!(
++        "tick={tick} dim={dim} entities={}:{:016x} players={}:{:016x} ships={}:{:016x} counters={next_entity}\n",
++        entities.0, entities.1, players.0, players.1, ships.0, ships.1,
++    )
++}
++
++/// `  e tick=T id=I kind=K world=x,y,z ship=ID|- deck=x,y,z|-` (server and client alike).
++pub fn entity_line(tick: i64, e: &EntityRecord) -> String {
++    let (ship, deck) = match e.placement.deck {
++        Some((id, deck)) => (format!("{id:032x}"), triple(deck)),
++        None => ("-".to_owned(), "-".to_owned()),
++    };
++    format!(
++        "  e tick={tick} id={} kind={} world={} ship={ship} deck={deck}\n",
++        e.id,
++        e.kind,
++        triple(e.placement.world),
++    )
++}
++
++/// `  s tick=T ship=ID pos=x,y,z rot=x,y,z,w pivot=x,y,z`.
++pub fn ship_line(tick: i64, ship: &ShipFrame) -> String {
++    let [x, y, z, w] = ship.pose.rotation;
++    format!(
++        "  s tick={tick} ship={:032x} pos={} rot={x},{y},{z},{w} pivot={}\n",
++        ship.id,
++        triple(ship.pose.position),
++        triple(ship.pose.rotation_point),
++    )
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::sable::plot_chunk_origin;
++
++    fn pivot() -> [f64; 3] {
++        let (x, z) = plot_chunk_origin(0, 0).unwrap();
++        [f64::from(x * 16 + 15), 66.0, f64::from(z * 16)]
++    }
++
++    fn ship() -> ShipFrame {
++        let pivot = pivot();
++        ShipFrame {
++            id: 7,
++            plot: (0, 0),
++            bounds: Bounds {
++                min: [pivot[0] as i32, 66, pivot[2] as i32],
++                max: [pivot[0] as i32 + 2, 67, pivot[2] as i32 + 2],
++            },
++            pose: SubLevelPose {
++                position: [100.0, 70.0, 100.0],
++                rotation: [0.0, 0.0, 0.0, 1.0],
++                rotation_point: pivot,
++            },
++        }
++    }
++
++    fn record(id: i32, x: f64) -> EntityRecord {
++        EntityRecord {
++            id,
++            kind: "minecraft:pig".to_owned(),
++            placement: Placement {
++                world: [x, 64.0, 0.5],
++                deck: None,
++            },
++            velocity: [0.0; 3],
++            rotation: [90.0, 0.0],
++        }
++    }
++
++    #[test]
++    fn group_hash_ignores_order() {
++        let (a, b, c) = (
++            entity_hash(&record(1, 1.0)),
++            entity_hash(&record(2, 2.0)),
++            entity_hash(&record(3, 3.0)),
++        );
++        assert_eq!(combine(vec![a, b, c]), combine(vec![c, a, b]));
++        assert_eq!(combine(vec![a, b, c]).0, 3);
++    }
++
++    #[test]
++    fn hash_is_stable_and_sees_one_bit() {
++        let e = record(1, 1.0);
++        assert_eq!(entity_hash(&e), entity_hash(&e.clone()));
++        let moved = record(1, f64::from_bits(1.0f64.to_bits() + 1));
++        assert_ne!(entity_hash(&e), entity_hash(&moved));
++        assert_ne!(combine(vec![entity_hash(&e)]), combine(vec![]));
++    }
++
++    #[test]
++    fn plot_space_position_is_a_deck_position() {
++        let ship = ship();
++        let deck = [pivot()[0] + 1.5, 67.0, pivot()[2] + 0.5];
++        let placed = place(deck, &[ship]);
++        assert_eq!(placed.deck, Some((7, deck)));
++        assert_eq!(placed.world, [101.5, 71.0, 100.5]);
++    }
++
++    #[test]
++    fn world_position_inside_the_hull_is_found_on_the_deck() {
++        let ship = ship();
++        let placed = place([101.5, 71.0, 100.5], &[ship]);
++        let (id, deck) = placed.deck.unwrap();
++        assert_eq!(id, 7);
++        for (got, want) in deck.iter().zip([pivot()[0] + 1.5, 67.0, pivot()[2] + 0.5]) {
++            assert!((got - want).abs() < 1e-9);
++        }
++        assert_eq!(placed.world, [101.5, 71.0, 100.5]);
++    }
++
++    #[test]
++    fn far_from_every_ship_is_just_the_world() {
++        let placed = place([5.0, 64.0, 5.0], &[ship()]);
++        assert_eq!(
++            placed,
++            Placement {
++                world: [5.0, 64.0, 5.0],
++                deck: None
++            }
++        );
++    }
++
++    #[test]
++    fn lines_have_a_fixed_format() {
++        assert_eq!(
++            entity_line(12, &record(5, 1.5)),
++            "  e tick=12 id=5 kind=minecraft:pig world=1.5,64,0.5 ship=- deck=-\n"
++        );
++        let mut on_deck = record(6, 0.0);
++        on_deck.placement = Placement {
++            world: [1.0, 2.0, 3.0],
++            deck: Some((255, [4.0, 5.0, 6.0])),
++        };
++        assert_eq!(
++            entity_line(13, &on_deck),
++            "  e tick=13 id=6 kind=minecraft:pig world=1,2,3 ship=000000000000000000000000000000ff deck=4,5,6\n"
++        );
++        assert_eq!(
++            digest_line(9, "minecraft:overworld", (2, 0xab), (1, 1), (0, 0), 40),
++            "tick=9 dim=minecraft:overworld entities=2:00000000000000ab players=1:0000000000000001 \
++             ships=0:0000000000000000 counters=40\n"
++        );
++        assert!(ship_line(3, &ship()).starts_with(
++            "  s tick=3 ship=00000000000000000000000000000007 pos=100,70,100 rot=0,0,0,1 pivot="
++        ));
++    }
++}
 diff --git a/crates/horizon-client/src/sublevel.rs b/crates/horizon-client/src/sublevel.rs
 index 9d5ae80..b15b004 100644
 --- a/crates/horizon-client/src/sublevel.rs
@@ -23697,6 +25675,276 @@ index 9e7b04f..afcf5f2 100644
 +        assert_eq!(no_elements["parent"], "houndtrap");
 +    }
  }
+diff --git a/crates/horizon-threads/Cargo.toml b/crates/horizon-threads/Cargo.toml
+index d747975..d82d836 100644
+--- a/crates/horizon-threads/Cargo.toml
++++ b/crates/horizon-threads/Cargo.toml
+@@ -12,5 +12,9 @@ libc = "0.2"
+ [target.'cfg(windows)'.dependencies]
+ windows-sys = { version = "0.61", features = ["Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_System_WindowsProgramming"] }
+ 
++[features]
++# Counts each thread's allocations and frees (`alloc_count`) in the game's counting allocator. For measuring: off by default.
++alloc-count = []
++
+ [lints]
+ workspace = true
+diff --git a/crates/horizon-threads/src/alloc_count.rs b/crates/horizon-threads/src/alloc_count.rs
+new file mode 100644
+index 0000000..a1d7ed2
+--- /dev/null
++++ b/crates/horizon-threads/src/alloc_count.rs
+@@ -0,0 +1,216 @@
++//! Per-thread allocation counts (feature `alloc-count`); each thread writes only
++//! its own slot, so counting needs no atomic read-modify-write.
++//!
++//! Ported from upstream Horizon (MIT era, commit c61ca75ca4), onto this
++//! tree's `CountingAllocator` (`heap.rs`), which calls `on_alloc` and `on_free`
++//! when the feature is on. A `realloc` is a free of the old block and an
++//! allocation of the new one, so a growing `Vec` shows as churn.
++use std::{
++    cell::Cell,
++    sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed},
++};
++
++/// Blocks and bytes allocated and freed.
++#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
++pub struct Counts {
++    pub allocs: u64,
++    pub bytes: u64,
++    pub frees: u64,
++    pub freed: u64,
++}
++
++impl Counts {
++    /// What happened since `earlier`, wrapping like the counters do.
++    pub fn since(self, earlier: Counts) -> Counts {
++        Counts {
++            allocs: self.allocs.wrapping_sub(earlier.allocs),
++            bytes: self.bytes.wrapping_sub(earlier.bytes),
++            frees: self.frees.wrapping_sub(earlier.frees),
++            freed: self.freed.wrapping_sub(earlier.freed),
++        }
++    }
++}
++
++/// Whether the game's allocator counts (feature `alloc-count`).
++pub const ON: bool = cfg!(feature = "alloc-count");
++
++const SLOTS: usize = 1024;
++const UNASSIGNED: u16 = u16::MAX;
++
++#[repr(align(64))]
++struct Slot {
++    allocs: AtomicU64,
++    bytes: AtomicU64,
++    frees: AtomicU64,
++    freed: AtomicU64,
++}
++
++static TABLE: [Slot; SLOTS] = [const {
++    Slot {
++        allocs: AtomicU64::new(0),
++        bytes: AtomicU64::new(0),
++        frees: AtomicU64::new(0),
++        freed: AtomicU64::new(0),
++    }
++}; SLOTS];
++/// The next slot to give; slot 0 is the one threads share past the table's end.
++static NEXT_SLOT: AtomicUsize = AtomicUsize::new(1);
++
++thread_local! {
++    // Const and with no destructor, so it works while a thread starts and exits.
++    static SLOT: Cell<u16> = const { Cell::new(UNASSIGNED) };
++}
++
++#[cold]
++fn assign() -> u16 {
++    let next = NEXT_SLOT.fetch_add(1, Relaxed);
++    let slot = if next < SLOTS { next as u16 } else { 0 };
++    SLOT.set(slot);
++    slot
++}
++
++#[inline]
++fn index() -> usize {
++    let index = match SLOT.get() {
++        UNASSIGNED => assign(),
++        index => index,
++    };
++    usize::from(index) & (SLOTS - 1)
++}
++
++/// Adds `n` to a counter its thread owns, or to the shared slot's.
++#[inline]
++fn bump(counter: &AtomicU64, shared: bool, n: u64) {
++    if shared {
++        counter.fetch_add(n, Relaxed);
++    } else {
++        counter.store(counter.load(Relaxed).wrapping_add(n), Relaxed);
++    }
++}
++
++/// Counts one allocation of `size` bytes on the calling thread.
++#[inline]
++pub fn on_alloc(size: usize) {
++    let i = index();
++    let slot = &TABLE[i];
++    bump(&slot.allocs, i == 0, 1);
++    bump(&slot.bytes, i == 0, size as u64);
++}
++
++/// Counts one free of `size` bytes on the calling thread.
++#[inline]
++pub fn on_free(size: usize) {
++    let i = index();
++    let slot = &TABLE[i];
++    bump(&slot.frees, i == 0, 1);
++    bump(&slot.freed, i == 0, size as u64);
++}
++
++fn read(slot: &Slot) -> Counts {
++    Counts {
++        allocs: slot.allocs.load(Relaxed),
++        bytes: slot.bytes.load(Relaxed),
++        frees: slot.frees.load(Relaxed),
++        freed: slot.freed.load(Relaxed),
++    }
++}
++
++/// This thread's counts (the shared slot's, for a thread past the 1023rd).
++pub fn here() -> Counts {
++    read(&TABLE[index()])
++}
++
++/// Every thread's counts, finished threads' included.
++pub fn process() -> Counts {
++    let used = NEXT_SLOT.load(Relaxed).min(SLOTS);
++    let mut total = read(&TABLE[0]);
++    for slot in &TABLE[1..used] {
++        let c = read(slot);
++        total.allocs = total.allocs.wrapping_add(c.allocs);
++        total.bytes = total.bytes.wrapping_add(c.bytes);
++        total.frees = total.frees.wrapping_add(c.frees);
++        total.freed = total.freed.wrapping_add(c.freed);
++    }
++    total
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn blocks_count_on_the_thread_that_allocated_or_freed_them() {
++        let before = process();
++        let mine = std::thread::spawn(|| {
++            let start = here();
++            for _ in 0..100 {
++                on_alloc(1000);
++            }
++            here().since(start)
++        })
++        .join()
++        .unwrap();
++        let freed = std::thread::spawn(|| {
++            let start = here();
++            for _ in 0..100 {
++                on_free(1000);
++            }
++            here().since(start)
++        })
++        .join()
++        .unwrap();
++        assert_eq!(
++            mine,
++            Counts {
++                allocs: 100,
++                bytes: 100_000,
++                frees: 0,
++                freed: 0
++            }
++        );
++        assert_eq!(
++            freed,
++            Counts {
++                allocs: 0,
++                bytes: 0,
++                frees: 100,
++                freed: 100_000
++            }
++        );
++        // Other tests may count on their own threads meanwhile: at least these.
++        let all = process().since(before);
++        assert!(all.allocs >= 100 && all.bytes >= 100_000);
++        assert!(all.frees >= 100 && all.freed >= 100_000);
++    }
++
++    #[test]
++    fn a_finished_threads_counts_stay_in_the_total() {
++        let before = process();
++        std::thread::spawn(|| {
++            on_alloc(7777);
++            on_free(7777);
++        })
++        .join()
++        .unwrap();
++        let all = process().since(before);
++        assert!(all.bytes >= 7777 && all.freed >= 7777);
++    }
++
++    #[test]
++    fn counts_since_wrap() {
++        let near_end = Counts {
++            allocs: u64::MAX,
++            ..Counts::default()
++        };
++        let later = Counts {
++            allocs: 2,
++            ..Counts::default()
++        };
++        assert_eq!(later.since(near_end).allocs, 3);
++    }
++
++    #[test]
++    fn the_counting_flag_follows_the_feature() {
++        assert_eq!(ON, cfg!(feature = "alloc-count"));
++    }
++}
+diff --git a/crates/horizon-threads/src/heap.rs b/crates/horizon-threads/src/heap.rs
+index 424d677..4de11fa 100644
+--- a/crates/horizon-threads/src/heap.rs
++++ b/crates/horizon-threads/src/heap.rs
+@@ -14,6 +14,8 @@ static PEAK: AtomicUsize = AtomicUsize::new(0);
+ pub struct CountingAllocator;
+ 
+ fn add(bytes: usize) {
++    #[cfg(feature = "alloc-count")]
++    crate::alloc_count::on_alloc(bytes);
+     let live = LIVE.fetch_add(bytes, Relaxed) + bytes;
+     // Only a new high writes the shared peak: most calls just read it, so the
+     // worker threads don't fight over its cache line on every allocation.
+@@ -23,6 +25,8 @@ fn add(bytes: usize) {
+ }
+ 
+ fn sub(bytes: usize) {
++    #[cfg(feature = "alloc-count")]
++    crate::alloc_count::on_free(bytes);
+     LIVE.fetch_sub(bytes, Relaxed);
+ }
+ 
+diff --git a/crates/horizon-threads/src/lib.rs b/crates/horizon-threads/src/lib.rs
+index cf53a7b..10f2045 100644
+--- a/crates/horizon-threads/src/lib.rs
++++ b/crates/horizon-threads/src/lib.rs
+@@ -3,6 +3,7 @@
+ 
+ use std::sync::atomic::{AtomicBool, Ordering};
+ 
++pub mod alloc_count;
+ mod heap;
+ mod memory;
+ pub use heap::{CountingAllocator, heap_peak, live_heap, reset_heap_peak};
 diff --git a/crates/horizon-via/src/probe.rs b/crates/horizon-via/src/probe.rs
 index a0c354f..76c20b0 100644
 --- a/crates/horizon-via/src/probe.rs
@@ -23733,3 +25981,263 @@ index a0c354f..76c20b0 100644
      stream.write_all(&request)?;
      let json = read_status_response(&mut stream)?;
      parse_status_json(&json)
+diff --git a/tools/state_digest_compare.py b/tools/state_digest_compare.py
+new file mode 100644
+index 0000000..e308f78
+--- /dev/null
++++ b/tools/state_digest_compare.py
+@@ -0,0 +1,43 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: LGPL-3.0-or-later
++"""Compares two state digests step by step and names the first differing step per group: A/digest.txt B/digest.txt.
++
++Derived from Horizon's tools/state_digest_compare.py. Only the hash lines (`tick=...`) are read.
++"""
++import sys
++
++GROUPS = ['entities', 'players', 'ships', 'counters']
++
++
++def read(path):
++    steps = []
++    with open(path, encoding='utf-8') as lines:
++        for line in lines:
++            if line.startswith('tick='):
++                steps.append(dict(part.split('=', 1) for part in line.split()))
++    return steps
++
++
++def main():
++    a, b = read(sys.argv[1]), read(sys.argv[2])
++    if not a or not b:
++        print('no digest lines in one of the files')
++        return 1
++    ticks = range(min(len(a), len(b)))
++    same_length = len(a) == len(b)
++    print(f'steps: {len(a)} vs {len(b)}, game time {a[0]["tick"]}..{a[-1]["tick"]} vs {b[0]["tick"]}..{b[-1]["tick"]}')
++    same = same_length
++    for group in GROUPS:
++        diff = [t for t in ticks if a[t][group] != b[t][group]]
++        if diff:
++            same = False
++            t = diff[0]
++            print(f'{group:10} DIFFERS on {len(diff)} steps, first step {t + 1} (tick {a[t]["tick"]}): {a[t][group]} vs {b[t][group]}')
++        else:
++            print(f'{group:10} identical')
++    print('IDENTICAL' if same else 'DIFFERENT')
++    return 0 if same else 1
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+diff --git a/tools/state_digest_mp_diff.py b/tools/state_digest_mp_diff.py
+new file mode 100644
+index 0000000..2bd5367
+--- /dev/null
++++ b/tools/state_digest_mp_diff.py
+@@ -0,0 +1,193 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: LGPL-3.0-or-later
++"""Compares a server's state-digest detail dump with a client's dump of the same session.
++
++    state_digest_mp_diff.py SERVER.txt CLIENT.txt [--lag N] [--tol-world B] [--tol-deck B]
++                            [--tol-ship B] [--tol-rot RAD] [--entity ID]
++    state_digest_mp_diff.py --self-test
++
++Hashes are never compared (a client interpolates and predicts). Each client sample at tick C is
++matched with the closest server sample within C-lag..C+lag, per entity: world position, and the
++deck position when both sides put the entity on a ship; ships' frames the same way. Exit status 1
++when anything is above tolerance. See docs/debug-tools.md.
++"""
++import argparse
++import math
++import sys
++import tempfile
++from collections import defaultdict
++from pathlib import Path
++
++
++def vec(text):
++    return None if text == '-' else tuple(float(v) for v in text.split(','))
++
++
++def read(path):
++    """({(kind, key): {tick: record}}) from the `  e` and `  s` lines of a dump."""
++    samples = defaultdict(dict)
++    with open(path, encoding='utf-8') as lines:
++        for line in lines:
++            parts = line.split()
++            if len(parts) < 3 or parts[0] not in ('e', 's'):
++                continue
++            fields = dict(p.split('=', 1) for p in parts[1:])
++            tick = int(fields['tick'])
++            if parts[0] == 'e':
++                record = {'world': vec(fields['world']), 'ship': None if fields['ship'] == '-' else fields['ship'],
++                          'deck': vec(fields['deck']), 'kind': fields.get('kind', '?')}
++                samples[('e', int(fields['id']))][tick] = record
++            else:
++                record = {'world': vec(fields['pos']), 'rot': vec(fields['rot'])}
++                samples[('s', fields['ship'])][tick] = record
++    return samples
++
++
++def dist(a, b):
++    return math.dist(a, b)
++
++
++def quat_angle(a, b):
++    dot = abs(sum(x * y for x, y in zip(a, b)))
++    na, nb = math.sqrt(sum(x * x for x in a)), math.sqrt(sum(x * x for x in b))
++    return 2.0 * math.acos(min(1.0, dot / (na * nb))) if na and nb else 0.0
++
++
++def closest(server, tick, lag, error):
++    """The server sample within the window with the smallest error: (error, server tick, record)."""
++    best = None
++    for t in range(tick - lag, tick + lag + 1):
++        record = server.get(t)
++        if record is None:
++            continue
++        e = error(record)
++        if best is None or e[0] < best[0]:
++            best = (e[0], t, record, e[1])
++    return best
++
++
++def compare(server, client, lag, tol, only=None):
++    """Returns (divergences, summary). A divergence is (key, client tick, what, error, detail)."""
++    first = {}
++    worst = {'world': 0.0, 'deck': 0.0, 'ship': 0.0, 'rot': 0.0}
++    checked = set()
++    for key, ticks in sorted(client.items(), key=lambda kv: str(kv[0])):
++        if key not in server or (only is not None and key != ('e', only)):
++            continue
++        checked.add(key)
++        for tick in sorted(ticks):
++            mine = ticks[tick]
++            if key[0] == 's':
++                def err(record, mine=mine):
++                    return dist(mine['world'], record['world']), None
++                best = closest(server[key], tick, lag, err)
++                rot = None
++                if best:
++                    rot = min(quat_angle(mine['rot'], r['rot']) for t, r in server[key].items()
++                              if abs(t - tick) <= lag)
++                    worst['ship'] = max(worst['ship'], best[0])
++                    worst['rot'] = max(worst['rot'], rot)
++                    if best[0] > tol['ship']:
++                        first.setdefault((key, 'ship'), (tick, best[0], f'server tick {best[1]}'))
++                    elif rot > tol['rot']:
++                        first.setdefault((key, 'rot'), (tick, rot, f'server tick {best[1]}'))
++                continue
++
++            def err(record, mine=mine):
++                e = dist(mine['world'], record['world'])
++                if mine['ship'] != record['ship']:
++                    return e + 1e9, 'ship'
++                return e, None
++            best = closest(server[key], tick, lag, err)
++            if best is None:
++                continue
++            if best[3] == 'ship':
++                same = [r for t, r in server[key].items() if abs(t - tick) <= lag]
++                first.setdefault((key, 'frame'), (tick, 0.0, f'client ship {mine["ship"]}, server {same[0]["ship"]}'))
++                continue
++            worst['world'] = max(worst['world'], best[0])
++            if best[0] > tol['world']:
++                first.setdefault((key, 'world'), (tick, best[0], f'server tick {best[1]}'))
++            if mine['deck'] and best[2]['deck']:
++                deck = min(dist(mine['deck'], r['deck']) for t, r in server[key].items()
++                           if abs(t - tick) <= lag and r['deck'] and r['ship'] == mine['ship'])
++                worst['deck'] = max(worst['deck'], deck)
++                if deck > tol['deck']:
++                    first.setdefault((key, 'deck'), (tick, deck, f'server tick {best[1]}'))
++    divergences = sorted((key, *value[:1], what, *value[1:]) for (key, what), value in first.items())
++    return divergences, {'checked': len(checked), 'worst': worst}
++
++
++def report(divergences, summary, out=print):
++    for key, tick, what, error, detail in divergences:
++        name = f'entity {key[1]}' if key[0] == 'e' else f'ship {key[1]}'
++        out(f'DIVERGES {name} {what} at client tick {tick}: error {error:.4f} ({detail})')
++    first_tick = min((d[1] for d in divergences), default=None)
++    worst = summary['worst']
++    out(f'checked {summary["checked"]} entities/ships; worst world {worst["world"]:.4f}, deck {worst["deck"]:.4f}, '
++        f'ship {worst["ship"]:.4f}, rot {worst["rot"]:.4f} rad; '
++        + (f'first divergence at client tick {first_tick}' if divergences else 'no divergence'))
++    return 1 if divergences else 0
++
++
++def self_test():
++    ship = '0' * 31 + '7'
++    server_lines = []
++    client_lines = []
++    for t in range(10, 20):
++        x = float(t)
++        server_lines.append(f'  e tick={t} id=1 kind=minecraft:player world={x},70,5 ship={ship} deck=3.0,67.0,2.0')
++        server_lines.append(f'  e tick={t} id=2 kind=minecraft:pig world=0,64,0 ship=- deck=-')
++        server_lines.append(f'  s tick={t} ship={ship} pos={x},70,5 rot=0,0,0,1 pivot=0,0,0')
++        # The client lags 2 ticks and, from tick 16, slides 0.5 along the deck (a desync).
++        c = t + 2
++        slide = 0.5 if t >= 16 else 0.0
++        client_lines.append(f'  e tick={c} id=1 kind=minecraft:player world={x},70,5 ship={ship} deck={3.0 + slide},67.0,2.0')
++        client_lines.append(f'  e tick={c} id=2 kind=minecraft:pig world=0,64,0 ship=- deck=-')
++        client_lines.append(f'  s tick={c} ship={ship} pos={x},70,5 rot=0,0,0,1 pivot=0,0,0')
++    tol = {'world': 0.1, 'deck': 0.05, 'ship': 0.1, 'rot': 0.02}
++    with tempfile.TemporaryDirectory() as folder:
++        s, c = Path(folder, 's.txt'), Path(folder, 'c.txt')
++        s.write_text('\n'.join(server_lines) + '\n', encoding='utf-8')
++        c.write_text('\n'.join(client_lines) + '\n', encoding='utf-8')
++        server, client = read(s), read(c)
++        divergences, summary = compare(server, client, 3, tol)
++        assert [(d[0], d[2]) for d in divergences] == [(('e', 1), 'deck')], divergences
++        assert divergences[0][1] == 18, divergences  # client tick of the first slid sample
++        assert summary['checked'] == 3 and abs(summary['worst']['deck'] - 0.5) < 1e-9, summary
++        # Without the slide nothing diverges; too small a lag window finds the 2 tick offset.
++        client_ok = {k: {t: dict(r, deck=(3.0, 67.0, 2.0)) if r.get('deck') else r for t, r in v.items()}
++                     for k, v in client.items()}
++        assert compare(server, client_ok, 3, tol)[0] == []
++        assert compare(server, client_ok, 0, tol)[0] != []
++        # A client that puts the entity on another ship is a divergence of its own.
++        wrong = {k: dict(v) for k, v in client_ok.items()}
++        wrong[('e', 1)] = {t: dict(r, ship='-', deck=None) for t, r in wrong[('e', 1)].items()}
++        assert [d[2] for d in compare(server, wrong, 3, tol)[0]] == ['frame']
++    print('self-test ok')
++    return 0
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
++    parser.add_argument('server', nargs='?')
++    parser.add_argument('client', nargs='?')
++    parser.add_argument('--lag', type=int, default=4, help='ticks either way the client may differ from the server (default 4)')
++    parser.add_argument('--tol-world', type=float, default=0.1, help='blocks (default 0.1)')
++    parser.add_argument('--tol-deck', type=float, default=0.05, help='blocks (default 0.05)')
++    parser.add_argument('--tol-ship', type=float, default=0.1, help='blocks (default 0.1)')
++    parser.add_argument('--tol-rot', type=float, default=0.02, help='radians (default 0.02)')
++    parser.add_argument('--entity', type=int, help='only this entity id')
++    parser.add_argument('--self-test', action='store_true')
++    args = parser.parse_args()
++    if args.self_test:
++        return self_test()
++    if not args.server or not args.client:
++        parser.error('SERVER and CLIENT dumps are required')
++    tol = {'world': args.tol_world, 'deck': args.tol_deck, 'ship': args.tol_ship, 'rot': args.tol_rot}
++    divergences, summary = compare(read(args.server), read(args.client), args.lag, tol, args.entity)
++    return report(divergences, summary)
++
++
++if __name__ == '__main__':
++    sys.exit(main())
+diff --git a/docs/horizon-ctl-commands.md b/docs/horizon-ctl-commands.md
+index 93163c3..5175b27 100644
+--- a/docs/horizon-ctl-commands.md
++++ b/docs/horizon-ctl-commands.md
+@@ -12,6 +12,7 @@ Every command `horizon-ctl` takes, its MCP tool in `horizon-ctl mcp` (the launch
+ | `wait-ready [SECONDS]` | `wait_ready` | Wait until the player has spawned and no chunks are pending | `seconds` (number): how long to wait (default 120) |
+ | `logs [--lines N] [--crash]` | `logs` | The end of the game's log, or its newest crash report | `--lines` (integer): how many lines of latest.log (default 100)<br>`--crash` (boolean): the newest crash report instead |
+ | `status` | `status` | Game, renderer and streaming state (the scripting socket's original summary) | none |
++| `memory` | `memory` | What holds the game's memory: resident set, live heap, columns, entities, players, renderer and GPU memory by resource | none |
+ | `worlds` | `worlds` | The saved worlds, newest first: folder, name, mode, last played, version | none |
+ | `world-rename FOLDER NAME` | `world_rename` | Rename a world, as Edit World does (its folder stays) | `folder` (string, required): world folder from worlds<br>`name` (text, required): the new name |
+ | `world-backup FOLDER` | `world_backup` | Zip a world into backups/, as Edit World's Make Backup does | `folder` (string, required): world folder from worlds |
