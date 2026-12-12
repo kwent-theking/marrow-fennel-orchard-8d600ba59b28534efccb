@@ -10,6 +10,7 @@ The public log gets counts and error classes only; everything else goes to the e
 import argparse
 import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -25,7 +26,7 @@ from full_0704_prepare import AERO, fetch_locked, lower_hash, require_runner
 from stand128 import INSTALLER_HASH, MAVEN, SECRET_FILES, TWILIGHT, download, read_inputs
 import real_mob_models
 
-RECIPE = 'v1'
+RECIPE = 'v2'
 INPUT_MODS = Path('0704-public-inputs/input/mods')
 STAGE_MODS, STAGE_DEPS = 'dump-mods', 'dump-deps'
 DUMP_DIR = 'real-model-dump'
@@ -33,26 +34,40 @@ RAW_DIR = 'real-model-raw'
 IGNORED_IDS = frozenset(('minecraft', 'neoforge', 'forge', 'java', 'fml'))
 TOOL_FILES = ('tools/neoforge_client_dump.py', 'tools/neoforge_oracle.py', 'tools/lab.py')
 DUMP_SOURCE = Path('mods/horizon/src/neoforge-client-dump')
-DUMP_TIMEOUT = 1200
+DUMP_TIMEOUT = 900
 MIN_DRAWABLE = 10
 REQUIRED_NAMESPACES = ('cataclysm', 'naturalist')
 
 
+def toml_of(jar):
+    names = set(jar.namelist())
+    member = next((n for n in ('META-INF/neoforge.mods.toml', 'META-INF/mods.toml') if n in names), None)
+    return None if member is None else tomllib.loads(jar.read(member).decode('utf-8'))
+
+
+def collect(jar, ids, required, depth=0):
+    """Mod ids and required dependency ids of a jar and of the jars nested in it (jar-in-jar)."""
+    data = toml_of(jar)
+    if data is not None:
+        ids.update(mod['modId'] for mod in data.get('mods', ()) if 'modId' in mod)
+        for entries in (data.get('dependencies') or {}).values():
+            for entry in entries if isinstance(entries, list) else ():
+                kind = str(entry.get('type', 'required')).lower()
+                if (kind == 'required' and entry.get('mandatory') is not False
+                        and str(entry.get('side', 'BOTH')).upper() != 'SERVER' and 'modId' in entry):
+                    required.add(entry['modId'])
+    if depth < 2:
+        for name in jar.namelist():
+            if name.startswith('META-INF/jarjar/') and name.endswith('.jar'):
+                with ZipFile(io.BytesIO(jar.read(name))) as nested:
+                    collect(nested, ids, required, depth + 1)
+
+
 def declared(path):
-    """(mod ids, required dependency ids) from a jar's mods.toml; None when it has none."""
+    """(mod ids, required dependency ids) of a jar and its nested jars."""
+    ids, required = set(), set()
     with ZipFile(path) as jar:
-        names = set(jar.namelist())
-        member = next((n for n in ('META-INF/neoforge.mods.toml', 'META-INF/mods.toml') if n in names), None)
-        if member is None:
-            return None
-        data = tomllib.loads(jar.read(member).decode('utf-8'))
-    ids = {mod['modId'] for mod in data.get('mods', ()) if 'modId' in mod}
-    required = set()
-    for entries in (data.get('dependencies') or {}).values():
-        for entry in entries if isinstance(entries, list) else ():
-            optional = entry.get('type', 'required') != 'required' or entry.get('mandatory') is False
-            if not optional and str(entry.get('side', 'BOTH')).upper() != 'SERVER' and 'modId' in entry:
-                required.add(entry['modId'])
+        collect(jar, ids, required)
     return ids, required
 
 
@@ -85,8 +100,6 @@ def plan(horizon, work, evidence):
             found = declared(path)
         except Exception:
             unreadable += 1
-            continue
-        if found is None:
             continue
         present |= found[0]
         wanted |= found[1]
