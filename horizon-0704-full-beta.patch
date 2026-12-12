@@ -32665,6 +32665,242 @@ index 0000000..2bd5367
 +
 +if __name__ == '__main__':
 +    sys.exit(main())
+diff --git a/docs/debug-tools.md b/docs/debug-tools.md
+new file mode 100644
+index 0000000..860df3b
+--- /dev/null
++++ b/docs/debug-tools.md
+@@ -0,0 +1,230 @@
++# Debug tools
++
++
++## State digest
++
++A build with `--features state-digest` (on `horizon-client`) records what the server holds each tick and what a client shows of it. Nothing is written unless `HORIZON_STATE_DIGEST` is set, and without the feature none of it is compiled. The code is derived from Horizon's state digest and is LGPL-3.0-or-later (`THIRD_PARTY_NOTICES.md`).
++
++| Variable | Effect |
++| --- | --- |
++| `HORIZON_STATE_DIGEST=<file>` | The server writes one hash line per level tick that has players: `tick=... dim=... entities=N:hash players=N:hash ships=N:hash counters=N`. Hashes do not depend on entity order. |
++| `HORIZON_STATE_DIGEST_DETAIL=1` | Adds, under each hash line, a line per entity (`  e tick= id= kind= world= ship= deck=`) and per ship (`  s tick= ship= pos= rot= pivot=`), keyed by the game time. `ship` and `deck` are set for an entity on a ship: its ship's id and its position in the ship's plot space (a server holds a rider there; otherwise it is found from the ship's block box). |
++| `HORIZON_STATE_DIGEST_CLIENT=<file>` | Where a client writes its own lines. Default `<HORIZON_STATE_DIGEST>.client`. |
++
++A client with `HORIZON_STATE_DIGEST` set writes the same `  e` and `  s` lines for the entities it tracks, its own player and the sub-levels it has, once per change of its game time. The ship's pose is the one it draws (`logical_pose`), the deck position the one the client keeps (`EntityDeck`) or the player's own on the deck it stands on.
++
++Not ported from the upstream digest: the entity randoms, the block entities, the scheduled ticks, `digest-sync` and the scene scripts. The server's entities are the ones its tracker sees (`lan_entities`), so a level with no guests writes no line.
++
++### Two builds
++
++`tools/state_digest_compare.py A/digest.txt B/digest.txt` names the first differing step per group. Compare runs from one toolchain: the hashes are not stable across Rust versions.
++
++### Server against client (ships)
++
++A client's positions are interpolated and predicted, so hashes never match. Run the server and a client with `HORIZON_NATIVE_FLIGHT=1`, `HORIZON_STATE_DIGEST=server.txt` and `HORIZON_STATE_DIGEST_DETAIL=1` on the server, `HORIZON_STATE_DIGEST=client.txt` on the client (it writes `client.txt.client`, or set `HORIZON_STATE_DIGEST_CLIENT`), then:
++
++    python tools/state_digest_mp_diff.py server.txt client.txt.client
++
++Each client sample is matched with the best server sample within `--lag` ticks (default 4) either way and compared: world position (`--tol-world`, 0.1), deck position when both sides have the entity on the same ship (`--tol-deck`, 0.05), a ship's position (`--tol-ship`, 0.1) and rotation (`--tol-rot`, 0.02 rad). An entity the client puts on another ship than the server does is reported as `frame`. It prints the first divergence per entity and kind, then a summary (entities checked, worst error, client tick of the first divergence) and exits 1 on any divergence. `--entity ID` limits it, `--self-test` runs it on synthetic data.
++
++### Wiring (state-digest)
++
++Shared files touched, to merge by hand:
++
++- `crates/horizon-client/Cargo.toml`: `state-digest = []` under `[features]`, after `default`.
++- `crates/horizon-client/src/lib.rs`: `#[cfg(feature = "state-digest")] pub mod state_digest;` before `pub mod stations;`.
++- `crates/horizon-client/src/game/ships.rs`: `#[cfg(feature = "state-digest")] mod state_digest;` (file `game/ships/state_digest.rs`).
++- `crates/horizon-client/src/game/remote.rs`: `#[cfg(feature = "state-digest")] mod state_digest_client;` after `mod sable_motion;`, and in `tick_remote` after `self.tick_remote_level()?;`: `self.state_digest_client_tick();` (cfg-gated).
++- `crates/horizon-client/src/game/remote/sable_motion.rs`: a cfg-gated `EntityDeck::view_local`.
++- `crates/horizon-client/src/game/lan.rs`, in `tick_lan` after `let entities = states.as_slice();`: `self.state_digest_tick(&host.hub, state.as_ref(), entities);` (cfg-gated).
++
++Own files: `crates/horizon-client/src/state_digest.rs`, `game/ships/state_digest.rs`, `game/remote/state_digest_client.rs`, `tools/state_digest_compare.py`, `tools/state_digest_mp_diff.py`, `LICENSES/LGPL-3.0-or-later.txt`. The unit tests run with `cargo test -p horizon-client --features state-digest state_digest`.
++
++## Measuring tools
++
++
++Cargo features that add measuring tools to the game. All are off by default and leave the default build unchanged.
++
++| Feature (`horizon-client`) | What it adds |
++| --- | --- |
++| `debug-tools` | The full `horizon-ctl memory` report (without it the command answers with an error) |
++| `alloc-count` | Per-thread allocation counts: `alloc` in `stats`, `bench` and `fly` replies (it counts in the allocator, so it is its own feature) |
++
++```sh
++cargo build --profile fast -p horizon-client --bin horizon-client --bin horizon-ctl --features debug-tools,alloc-count
++```
++
++Features apply to the package, so one `--features` covers `horizon-client` and `horizon-ctl`.
++
++## Memory
++
++What holds the game's memory, as one JSON object: [memory.md](memory.md) says what each key counts.
++
++### Taking a snapshot on the stand
++
++The stand drives the game with `horizon-ctl` (`CTL --timeout T ARGS...` in `.github/workflows/live-stand.yml`, run in the game's folder). The reply is one JSON line on stdout, so redirect it to a file; the command writes nothing else. Build the client and `horizon-ctl` with `--features debug-tools` (add `alloc-count` to also see allocation totals).
++
++An integrated world, once the 0704 profile has loaded and the world is open:
++
++```sh
++horizon-ctl --timeout 300 open WORLD            # or the stand's own way into a world
++horizon-ctl --timeout 300 wait-for loaded
++horizon-ctl --timeout 60 memory > out/memory-integrated.json
++```
++
++Joining a dedicated server (the NeoForge server of the stand): the process is the window alone, so `mode` is `client` and `server_columns`, `entities` and `players` are `null`; the report is the client's memory.
++
++```sh
++horizon-ctl --timeout 60 connect 127.0.0.1:25566 tester
++horizon-ctl --timeout 300 wait-for loaded
++horizon-ctl --timeout 60 memory > out/memory-joined.json
++```
++
++Add `--pretty` before the command for an indented file. In the stand's Python helper:
++
++```python
++code, out, err = ctl("memory", timeout=60)   # out is the JSON text
++```
++
++For a `--dedicated` Horizon server started with `--control`, point `--socket PATH` at its socket; `memory` answers there too.
++
++Take a second snapshot later (`memory > b.json`) and compare `process.resident_mb`, `allocator.live_heap_mb` and `unattributed_mb` to see growth.
++
++### Wiring (memory)
++
++Shared-file hooks, so a merge with another lane that also edits the features can see them:
++
++- `crates/horizon-client/Cargo.toml`: features `debug-tools = []` and `alloc-count = ["horizon-threads/alloc-count"]` (after `rng-trace`).
++- `crates/horizon-threads/Cargo.toml`: a `[features]` table with `alloc-count = []`.
++- `crates/horizon-threads/src/lib.rs`: `pub mod alloc_count;`.
++- `crates/horizon-threads/src/heap.rs`: two `#[cfg(feature = "alloc-count")]` calls, in `add` (`on_alloc`) and `sub` (`on_free`).
++- `crates/horizon-client/src/lib.rs`: `pub mod alloc_stats;` and `pub mod memory_report;`.
++- `crates/horizon-client/src/control.rs`: `FrameStats` has an `alloc` field, `reset` clears it, `summary` has the `"alloc"` key, and `record_allocs` and `alloc` are new methods.
++- `crates/horizon-client/src/game.rs`: `#[cfg(feature = "debug-tools")] mod memory;` and `self.frame_stats.record_allocs();` after `frame_stats.record(...)` in the frame loop.
++- `crates/horizon-client/src/game/control.rs`: a `memory` line in `HELP`, the `"memory"` arms (with and without the feature) beside `"status"`, and `alloc_count` and `alloc_bytes` in the `fly ... raw` reply.
++- `crates/horizon-client/src/game/dedicated/status.rs`: a `memory` arm in `poll_server_control` (feature `debug-tools`).
++- `crates/horizon-client/src/game/levels.rs`: an `impl Levels` block (feature `debug-tools`) with `parked_worlds` and `count_parked_entities`.
++- `crates/horizon-client/src/bin/horizon-ctl/commands.rs`: the `memory` row, and the same row in `docs/horizon-ctl-commands.md` (a test compares that file with the table).
++
++New files: `horizon-threads/src/alloc_count.rs`, `horizon-client/src/alloc_stats.rs`, `horizon-client/src/memory_report.rs`, `horizon-client/src/game/memory.rs`, `docs/memory.md`.
++
++To remove the memory tools: delete those files and the lines above.
++
++
++## Record and repro
++
++Input provenance tracing (`crates/horizon-client/src/game/input_trace.rs`) and bug
++repro session recording, export, and replay (`crates/horizon-client/src/game/repro.rs`).
++
++### Input origin (`input-log`, `state`, `status`)
++
++- Every traced input event carries an `origin`:
++  - `user` — physical keyboard, mouse, wheel, cursor, raw motion, or hardware controller events.
++  - `agent` — control-socket commands received by `horizon-ctl` / MCP.
++  - `game` — synthetic inputs generated by the game itself (such as IME dead keys or controller menu navigation).
++- `state` and `status` gain an `input` object with `last_origin`, `counts.{user,agent,game}`, `user_since_agent`, `last_user_age_s`, `events`, and live `recording` / `replay` summaries.
++- `horizon-ctl input-log [--since SEQ] [--limit N] [--origin user|agent|game]` returns up to the newest 512 events (`seq`, `tick`, `ms`, `origin`, `kind`, and kind-specific payload).
++- Read-only polls (`state`, `status`, `events`, `wait-for`, `input-log`, `record-status`, `record-list`, `ui`, etc.) and session commands (`record-*`, `repro-export`, `quit`, `bench`, `sleep`, `launch`, `mcp`, `help`) are not recorded as input events, though read-only polls update agent liveness so a `user-input` intrusion event is emitted into `events` when a person steps in while an agent is driving.
++- Private arguments for `chat`, `command`, `type`, `signedit`, `connect`, `book`, and `publish` are stored as `<name> <redacted>`.
++- Input tracing is a zero-cost early return unless the control socket is open, `HORIZON_REPRO_KEYS=1` (or `true`) is set, or a recording is active.
++
++### Recording, export, and replay (`record-*`, `repro-export`)
++
++- `horizon-ctl record-start [NAME] [--no-world]`
++  - Creates `recordings/<stamp>-<slug>/` under `$HORIZON_HOME` (or the platform game home).
++  - In single player (integrated server thread), flushes and pauses the server thread via `Integrated::post` while copying the world directory (skipping `session.lock` and symlinks) into `world/`. In-frame mode (`--no-server-thread`) is refused; multiplayer sessions record with mode `"remote"` and no world copy.
++  - Streams `inputs.jsonl`, `state.jsonl` (player/world state every 20 ticks, entities every 200 ticks), `events.jsonl`, `session.json` (`horizon-repro/1`), and `README.txt`.
++  - Automatically stops at 1,000,000 input events, 2 hours, on world close, or on game exit (draining pending exports). Keeps the newest 10 recordings and 10 bundles.
++- `horizon-ctl record-stop [--export]` — flushes final state/entity keyframes, joins writer threads, updates `session.json`, and optionally spawns `repro-export`.
++- `horizon-ctl record-status` — returns active `recording` and `replay` counters.
++- `horizon-ctl record-list` — lists `recordings` (sorted newest first) and `.zip` `bundles` on disk.
++- `horizon-ctl repro-export [NAME] [PATH] [--no-world]` — writes a `.zip` bundle (default `repro/<stamp>-<slug>.zip`; relative paths passed to `horizon-ctl` resolve from the caller's working directory).
++- `horizon-ctl record-replay NAME [--stop] [--in-place] [--keep-world] [--timeout S]`
++  - Resolves a recording folder by exact name, `-<name>` suffix, or unpacked `.zip` bundle.
++  - Copies `world/` into `saves/<name>-replay-<stamp>/` (unless `--in-place` for an open world or server session), restores initial player position/velocity/yaw/pitch, and replays recorded `key`, `mouse`, `wheel`, `cursor`, `motion`, `pad`, and allow-listed movement/input `command` lines at their relative tick offsets.
++  - Never replays world, network, or account commands (`world-delete`, `connect`, `chat`, `command`, `quit`, etc.), releases all held keys/buttons on stop or finish, and removes the temporary `saves/` copy unless `--keep-world` is passed.
++- Optional keyboard shortcuts: when `HORIZON_REPRO_KEYS=1` (or `true`), **F3+R** toggles recording (with export on stop) and **F3+E** exports the running or newest recording.
++
++### Export zip contents and scrubbing
++
++Each bundle written by `repro-export` contains:
++
++- `<recording-dir>/session.json`
++- `<recording-dir>/inputs.jsonl`
++- `<recording-dir>/state.jsonl`
++- `<recording-dir>/events.jsonl`
++- `<recording-dir>/README.txt`
++- `<recording-dir>/world/...` (when present and `--no-world` is not set; `session.lock` and symlinks excluded)
++- `logs/latest.log` (when present)
++- `crash-reports/<newest>` (only if modified at or after `started_at - 60s`)
++- `status.json` (reduced `control_status()`: `server`, `name_tags`, `sidebar`, `input`, and `debug.clipboard` / `debug.clipboard_text` removed)
++
++All text entries (`session.json`, `*.jsonl`, `logs/latest.log`, `crash-reports/*`, `status.json`) pass through `horizon_telemetry::scrub::Scrubber` seeded with the recording path, world name, server name/address, and player names, scrubbing user home directories, usernames, emails, IPv4/IPv6 addresses, and UUIDs. `keyframe_state` also strips `dir` and `replay.name`.
++
++### Stand checks
++
++1. Build & unit tests (both feature states):
++   - `cargo test -p horizon-client` (default `debug-tools` OFF: zero behavior change, zero warnings)
++   - `cargo test -p horizon-client --features debug-tools`
++   - `cargo check -p horizon-client --bin horizon-ctl` and `cargo check -p horizon-client --bin horizon-ctl --features debug-tools`
++2. Live stand smoke with `--features debug-tools`:
++   - Launch client with control socket (`horizon-ctl launch --world ReproTest --wait`).
++   - Run `horizon-ctl record-start smoke`, send `horizon-ctl key w down && horizon-ctl wait 20 && horizon-ctl key w up`, check `horizon-ctl input-log --origin agent` and `horizon-ctl record-status`.
++   - Run `horizon-ctl record-stop --export`, inspect `horizon-ctl record-list` and verify the `.zip` opens cleanly with scrubbed `status.json` and `logs/latest.log`.
++   - Run `horizon-ctl record-replay smoke` and verify `events` reports `{"event":"replay","state":"done",...}` and temporary `saves/` world is cleaned up.
++
++## Wiring (record)
++
++Every hook added outside `input_trace.rs` and `repro.rs` is gated behind `#[cfg(feature = "debug-tools")]` (or paired with `#[cfg(not(feature = "debug-tools"))]` fallback):
++
++- `crates/horizon-client/Cargo.toml`:
++  - `[features]` (~L98-99): added `debug-tools = []` (not in `default`).
++- `crates/horizon-client/src/debug_keys.rs`:
++  - `DebugAction` (L31-34): added `RecordSession` and `ExportRepro` variants under `#[cfg(feature = "debug-tools")]`.
++  - L78-83: added `HORIZON_ACTIONS` (`key.keyboard.r` -> `RecordSession`, `key.keyboard.e` -> `ExportRepro`) under `#[cfg(feature = "debug-tools")]`.
++  - `DebugKeys::handle_debug_keys` (L230-235): loops over `HORIZON_ACTIONS` under `#[cfg(feature = "debug-tools")]`.
++- `crates/horizon-client/src/game/debug_keys.rs`:
++  - `Game::run_debug_action` (L668-681): handles `DebugAction::RecordSession` and `DebugAction::ExportRepro` (gated on `self.repro.keys_enabled`) under `#[cfg(feature = "debug-tools")]`.
++- `crates/horizon-client/src/game.rs`:
++  - L87-88, L175-176: added `#[cfg(feature = "debug-tools")] mod input_trace;` and `mod repro;`.
++  - `struct Game<'a>` (L2105-2110) and `Game::new` (L15432-15435): added `input_trace` and `repro` fields under `#[cfg(feature = "debug-tools")]`.
++  - `Game::tick` (L5666-5667): calls `self.repro_tick();` after `self.ticks += 1;` under `#[cfg(feature = "debug-tools")]`.
++  - `Game::open_world` / `impl Game<'_>` (L9815-9826): added `#[cfg(feature = "debug-tools")] pub(super) fn window_event_with_origin(...)`.
++  - `Game::save_for_exit` (L10291-10292): calls `self.repro_on_exit();` before exit shutdown under `#[cfg(feature = "debug-tools")]`.
++  - `Game::close_world` (L10319-10320): calls `self.repro_world_closed();` at start of world close under `#[cfg(feature = "debug-tools")]`.
++  - `ApplicationHandler::window_event` (L13917-13921): consumes pending `input_trace.take_window_origin()` and calls `self.trace_window_event(origin, &event);` after `follow_keymap` under `#[cfg(feature = "debug-tools")]`.
++  - `ApplicationHandler::device_event` (L14984-14988): records `TraceKind::Motion` via `self.note_input(InputOrigin::User, ...)` under `#[cfg(feature = "debug-tools")]`.
++- `crates/horizon-client/src/game/control.rs`:
++  - `Game::poll_control` (L119-140): calls `self.poll_repro(event_loop)`, `self.note_socket_line(&request.line)`, and watches events when `self.control.is_some() || self.repro.recording_active()` under `#[cfg(feature = "debug-tools")]`.
++  - L158-167: added `#[cfg(feature = "debug-tools")] pub(super) fn replay_line(...)`.
++  - `Game::control_command` (L196-203, L222-245): dispatches `input_trace.command(&words)` and `repro_command(&words, line, reply)`, and chains `input_trace::HELP` / `repro::HELP` in `"help"`.
++  - `Game::control_status` (L994, L1187-1193): changed visibility to `pub(super)` and attaches `"input"` summary under `#[cfg(feature = "debug-tools")]`.
++  - `fn key_code` (L1215-1218): falls back to `horizon_client::keybinds::key_code(&name)` under `#[cfg(feature = "debug-tools")]` so `record-replay` can feed `key.keyboard.*` names.
++- `crates/horizon-client/src/game/events.rs`:
++  - `Events` (L67-76): added `#[cfg(feature = "debug-tools")] pub(super) fn note` and `pub(super) fn has_waits`.
++  - `Game::loaded` (L194): changed visibility to `pub(super)`.
++  - `Game::watch_events` (L220-221): calls `self.repro.note_event(self.ticks, &event);` under `#[cfg(feature = "debug-tools")]`.
++- `crates/horizon-client/src/game/pad.rs`:
++  - `Pads` (L45-48, L89-115): added `last_hardware: PadState`, `hardware_edges`, `inject_button`, `clear_injected` under `#[cfg(feature = "debug-tools")]`.
++  - `Game::poll_pads` (L138-150): logs hardware pad button edges as `InputOrigin::User` / `TraceKind::Pad` under `#[cfg(feature = "debug-tools")]`.
++- `crates/horizon-client/src/game/pad_menu.rs`:
++  - L29-30: `#[cfg(not(feature = "debug-tools"))] use winit::application::ApplicationHandler;`.
++  - L253-265, L278, L305, L327: added `pad_window_event` helper routing synthetic menu pointer/wheel events through `window_event_with_origin(..., InputOrigin::Game)` when `debug-tools` is enabled.
++- `crates/horizon-client/src/game/agent.rs`:
++  - L26-27: `#[cfg(not(feature = "debug-tools"))] use winit::application::ApplicationHandler;`.
++  - `Game::state_value` (L486, L545-555): changed visibility to `pub(super)` and attaches `"input"` summary under `#[cfg(feature = "debug-tools")]`.
++  - `Game::entities_value` (L648): changed visibility to `pub(super)`.
++  - L967-984, L1002, L1011, L1022, L1601, L1610: added `agent_window_event` helper routing `synth_drag` and `scroll-at` events through `window_event_with_origin(..., InputOrigin::Agent)` when `debug-tools` is enabled.
++  - L1034-1039: added `#[cfg(feature = "debug-tools")] pub(super) fn agent_busy(&self) -> bool`.
++- `crates/horizon-client/src/game/agent_settings.rs`:
++  - `Game::agent_status_lines` (L116-119): appends `self.repro.agent_line(...)` when a recording or replay is active under `#[cfg(feature = "debug-tools")]`.
++- `crates/horizon-client/src/game/integrated.rs`:
++  - `Integrated` (L114-118): added `#[cfg(feature = "debug-tools")] pub fn post(...)` so `start_recording` holds the server thread still while copying the world directory.
++- `crates/horizon-client/src/game/remote.rs`:
++  - `Game::leave_server` (L829-830): calls `self.repro_world_closed();` under `#[cfg(feature = "debug-tools")]`.
++  - `Game::tick_remote_level` (L5075-5076): calls `self.repro_tick();` after `self.ticks += 1;` under `#[cfg(feature = "debug-tools")]`.
++- `crates/horizon-client/src/bin/horizon-ctl/commands.rs`:
++  - `COMMANDS` (L206-209, L461-482): added `input-log`, `record-start`, `record-stop`, `record-status`, `record-list`, `record-replay`, and `repro-export` under `#[cfg(feature = "debug-tools")]`.
++  - `tests` (L846, L867-905): kept `the_generated_reference_is_up_to_date` under `#[cfg(not(feature = "debug-tools"))]` and added `debug_tools_commands_are_documented_and_parse` under `#[cfg(feature = "debug-tools")]`.
++- `crates/horizon-client/src/bin/horizon-ctl/main.rs`:
++  - `absolute_paths` (L324-336) and `tests` (L666-677): resolves relative `repro-export` `.zip`/path arguments against `horizon-ctl`'s working directory under `#[cfg(feature = "debug-tools")]`.
 diff --git a/docs/horizon-ctl-commands.md b/docs/horizon-ctl-commands.md
 index 93163c3..225fe5a 100644
 --- a/docs/horizon-ctl-commands.md
