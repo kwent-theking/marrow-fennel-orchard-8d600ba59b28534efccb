@@ -102,6 +102,18 @@ jobs:
           set -euo pipefail
           evidence="$RUNNER_TEMP/out-plain"
           mkdir -p "$evidence"
+          # The logs stay in the encrypted evidence; on a failure the public log gets only the compiler's
+          # error headings, the source positions they point at and the names of failed tests.
+          failure_headings() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              for log in "$evidence"/*.log; do
+                echo "== $(basename "$log")"
+                grep -E '^error|^ +--> |^test .* FAILED$|panicked at|^failures:$' "$log" | cut -c1-200 | head -60 || true
+              done
+            fi
+          }
+          trap failure_headings EXIT
           cargo test --locked -p horizon-client --lib --features "$HORIZON_FEATURES" >"$evidence/client-unit.log" 2>&1
           grep -Eq '^test mobs::gecko::.* \.\.\. ok$' "$evidence/client-unit.log"
           grep -Eq '^test mobs::mowzie_ai::.* \.\.\. ok$' "$evidence/client-unit.log"
