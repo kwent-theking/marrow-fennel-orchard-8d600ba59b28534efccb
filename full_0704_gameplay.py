@@ -717,7 +717,7 @@ def dedicated(args, fixture, require_runner, profile):
                             results.check('server_authoritative_dumped_mob_model', lambda: model_dump.scene(
                                 ctl, wait, args.evidence, (x + 90, mowzie.Y, z), console=console))
                             results.check('server_authoritative_real_dumped_mob_models', lambda: model_dump.real_scene(
-                                ctl, wait, args.evidence, (x + 150, mowzie.Y, z), console=console))
+                                ctl, wait, args.evidence, (x + 90, mowzie.Y, z + 30), console=console))
                             native_aero.scene(ctl, wait, (x + 120, 187, z), args.evidence,
                                               console=console, check=results.check)
                             memory_snapshot(ctl, args.evidence, 'joined-end')

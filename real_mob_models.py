@@ -24,7 +24,7 @@ BESPOKE_SOURCES = (
     'crates/horizon-client/src/mobs/gecko/profiles_builtin.rs',
 )
 # Namespaces in the order they are drawn from, and how many mobs each gives.
-NAMESPACES = ('cataclysm', 'naturalist', 'graveyard', 'aquamirae', 'born_in_chaos_v1')
+NAMESPACES = ('cataclysm', 'naturalist')
 PER_NAMESPACE = 2
 MIN_MOBS = 2
 # A dumped mob on a water or flying template does not stand on the arena.
