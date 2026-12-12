@@ -197,6 +197,33 @@ jobs:
           test -s "$evidence/full-0704-dedicated-report.json"
           grep -q ',client,' "$evidence/full-0704-dedicated-memory.csv"
           grep -q ',server,' "$evidence/full-0704-dedicated-memory.csv"
+      - name: Leg outcomes (check labels and log text withheld; only counts, error classes and scrubbed lines)
+        if: ${{ !cancelled() }}
+        run: |
+          evidence="$RUNNER_TEMP/out-plain"
+          /usr/bin/python3 -I -S -B - "$evidence" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          evidence = Path(sys.argv[1])
+          scrub = lambda text: re.sub(r'[A-Za-z0-9_.-]+:[A-Za-z0-9_/.-]+', '<id>', text)[:160]
+          for mode in ('integrated', 'dedicated'):
+              path = evidence / f'full-0704-{mode}-report.json'
+              if not path.is_file():
+                  print(f'{mode}: no report')
+              else:
+                  checks = json.loads(path.read_text(encoding='utf-8')).get('checks', {})
+                  bad = [(i, row) for i, row in enumerate(checks.values()) if row.get('result') != 'passed']
+                  print(f'{mode}: {len(checks)} checks, {len(checks) - len(bad)} passed, {len(bad)} not passed')
+                  for i, row in bad:
+                      print(f"  check #{i}: {row.get('result')} {row.get('exception', '')} {scrub(str(row.get('message', '')))}")
+              log = evidence / ('full-0704-dedicated-server.log' if mode == 'dedicated' else 'full-0704-integrated.log')
+              if log.is_file() and mode == 'dedicated':
+                  lines = [scrub(l.strip()) for l in log.read_text(encoding='utf-8', errors='replace').splitlines()
+                           if re.search(r'panicked|unknown (argument|option)|unrecognized|Usage:|^error', l, re.I)]
+                  print(f'  server log: {log.stat().st_size} bytes; flagged lines: {len(lines)}')
+                  for line in lines[:6]:
+                      print('   ', line)
+          PY
       - name: Memory snapshots (one line each; the reports stay in the encrypted evidence)
         if: ${{ !cancelled() }}
         run: |

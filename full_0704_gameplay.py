@@ -591,8 +591,11 @@ def dedicated(args, fixture, require_runner, profile):
     server_digest = args.evidence / 'state-digest-server.txt'
     client_digest = args.evidence / 'state-digest-client.txt'
     guest_env = environment(guest_home, {'HORIZON_STATE_DIGEST_CLIENT': str(client_digest)})
+    # The dedicated server's control endpoint (--control-socket); horizon-ctl finds it by HORIZON_CONTROL.
+    server_control = server_home / 'control.sock'
     server_env = environment(server_home, {'HORIZON_STATE_DIGEST': str(server_digest),
-                                           'HORIZON_STATE_DIGEST_DETAIL': '1'})
+                                           'HORIZON_STATE_DIGEST_DETAIL': '1',
+                                           'HORIZON_CONTROL': str(server_control)})
     bins = args.horizon / 'target' / 'fast'
     binary = bins / 'horizon-client'
     resources = args.horizon / '.local' / 'horizon-client' / '26.3'
@@ -608,7 +611,7 @@ def dedicated(args, fixture, require_runner, profile):
         return {'ready': True}
 
     with server_log.open('wb') as stream:
-        process = subprocess.Popen([*common, '--dedicated', '--nogui', '--control'], cwd=server_home,
+        process = subprocess.Popen([*common, '--dedicated', '--nogui', '--control-socket', server_control], cwd=server_home,
                                    env=server_env, stdin=subprocess.PIPE,
                                    stdout=stream, stderr=subprocess.STDOUT)
         console = Console(process, server_log)
