@@ -415,11 +415,20 @@ def aeronautics_blade(ctl, wait, pos, *, console=None, probe=None):
     }
 
 
-def environment(home):
+def memory_snapshot(ctl, evidence, name):
+    """Informational: the game's `memory` report as private evidence; never fails a scenario."""
+    try:
+        write_json(evidence / f'memory-{name}.json', ctl('memory', timeout=60))
+    except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+        write_json(evidence / f'memory-{name}-error.json', {'error': str(error)[:2000]})
+
+
+def environment(home, extra=None):
     env = dict(os.environ, HORIZON_HOME=str(home), HORIZON_NO_AUDIO='1',
                HORIZON_NO_DISCORD='1', HORIZON_LAUNCHER_NO_SELF_UPDATE='1',
                HORIZON_TELEMETRY_URL='off', HORIZON_GECKO_TRACE='1',
-               HORIZON_BOSS_ANIMATIONS_TRACE='1', RUST_LOG='info', HORIZON_NATIVE_FLIGHT='1')
+               HORIZON_BOSS_ANIMATIONS_TRACE='1', RUST_LOG='info', HORIZON_NATIVE_FLIGHT='1',
+               **(extra or {}))
     for name in ('HORIZON_LAUNCHER_HOME', 'XDG_DATA_HOME', 'XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR'):
         scratch = home / name.lower()
         scratch.mkdir(mode=0o700)
@@ -479,6 +488,7 @@ def integrated(ctl, wait, home, evidence, log, profile, results):
 
     if results.check('world_load', start_world) is None:
         return
+    memory_snapshot(ctl, evidence, 'integrated')
     registry = results.check('live_resource_registry', lambda: loaded_registry(home, profile),
                              passed=lambda x: not x['registry_mismatches'])
     if registry is not None:
@@ -515,6 +525,7 @@ def integrated(ctl, wait, home, evidence, log, profile, results):
     results.check('native_generic_mobs', lambda: generic_mobs.scene(
         ctl, wait, evidence, (100, mowzie.Y, 0)))
     native_aero.scene(ctl, wait, (160, 187, 0), evidence, check=results.check)
+    memory_snapshot(ctl, evidence, 'integrated-end')
 
 
 def game_process(args, fixture, home, profile):
@@ -575,7 +586,16 @@ def dedicated(args, fixture, require_runner, profile):
         shutil.copy2(args.home / 'horizon-mods.txt', home / 'horizon-mods.txt')
     port = loopback_port()
     server_settings(server_home, port)
-    guest_env, server_env = environment(guest_home), environment(server_home)
+    # The state digest is informational: the server's detail dump and the guest's own lines, compared
+    # after the run by tools/state_digest_mp_diff.py (a build without the feature ignores both).
+    server_digest = args.evidence / 'state-digest-server.txt'
+    client_digest = args.evidence / 'state-digest-client.txt'
+    guest_env = environment(guest_home, {'HORIZON_STATE_DIGEST_CLIENT': str(client_digest)})
+    # The dedicated server's control endpoint (--control-socket); horizon-ctl finds it by HORIZON_CONTROL.
+    server_control = server_home / 'control.sock'
+    server_env = environment(server_home, {'HORIZON_STATE_DIGEST': str(server_digest),
+                                           'HORIZON_STATE_DIGEST_DETAIL': '1',
+                                           'HORIZON_CONTROL': str(server_control)})
     bins = args.horizon / 'target' / 'fast'
     binary = bins / 'horizon-client'
     resources = args.horizon / '.local' / 'horizon-client' / '26.3'
@@ -591,7 +611,8 @@ def dedicated(args, fixture, require_runner, profile):
         return {'ready': True}
 
     with server_log.open('wb') as stream:
-        process = subprocess.Popen([*common, '--dedicated', '--nogui'], cwd=server_home,
+        process = subprocess.Popen([*common, '--control-socket', server_control, '--dedicated', '--nogui'],
+                                   cwd=server_home,
                                    env=server_env, stdin=subprocess.PIPE,
                                    stdout=stream, stderr=subprocess.STDOUT)
         console = Console(process, server_log)
@@ -614,7 +635,10 @@ def dedicated(args, fixture, require_runner, profile):
                             ), timeout=540)
 
                         start = results.check('guest_joins_full_profile', joined)
+                        server_ctl = fixture.ctl_client(bins, server_env, server_home)
                         if start is not None:
+                            memory_snapshot(ctl, args.evidence, 'joined')
+                            memory_snapshot(server_ctl, args.evidence, 'dedicated')
                             registry = None
                             for role, home in (('server', server_home), ('guest', guest_home)):
                                 registry = results.check(
@@ -683,6 +707,8 @@ def dedicated(args, fixture, require_runner, profile):
                                 ctl, wait, args.evidence, (x + 60, mowzie.Y, z), console=console))
                             native_aero.scene(ctl, wait, (x + 120, 187, z), args.evidence,
                                               console=console, check=results.check)
+                            memory_snapshot(ctl, args.evidence, 'joined-end')
+                            memory_snapshot(server_ctl, args.evidence, 'dedicated-end')
                     finally:
                         fixture.stop_process(guest)
         finally:

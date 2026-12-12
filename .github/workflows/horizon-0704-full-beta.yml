@@ -7,7 +7,7 @@ permissions:
   contents: read
 env:
   HORIZON_BASE_SHA: dadcba5bd1b839a942b01b864ef157eb5c7070ca
-  HORIZON_PATCH_SHA256: 1f8d6edd8ca08db5095f357cc2727a913e447773297a4ef2fa1900027169e0ff
+  HORIZON_PATCH_SHA256: e5392d768da6418e30548fa9c5a9ee5a54b86ff1575e5fb6f77f48ee4e515938
   RUSTC_PIN: '1.100.1'
   CARGO_BUILD_JOBS: '4'
   CARGO_INCREMENTAL: '0'
@@ -16,6 +16,8 @@ env:
   HORIZON_NO_AUDIO: '1'
   HORIZON_LAUNCHER_NO_SELF_UPDATE: '1'
   HORIZON_PATCH_FILE: horizon-0704-full-beta.patch
+  # Measuring builds: the state digest and the memory report (linux gameplay job only; alloc-count stays off).
+  HORIZON_FEATURES: horizon-client/state-digest,horizon-client/debug-tools
 jobs:
   full-0704-gameplay:
     if: ${{ github.repository == 'kwent-theking/marrow-fennel-orchard-8d600ba59b28534efccb' }}
@@ -100,27 +102,55 @@ jobs:
           set -euo pipefail
           evidence="$RUNNER_TEMP/out-plain"
           mkdir -p "$evidence"
-          cargo test --locked -p horizon-client --lib >"$evidence/client-unit.log" 2>&1
+          # The logs stay in the encrypted evidence; on a failure the public log gets only the compiler's
+          # error headings, the source positions they point at and the names of failed tests.
+          failure_headings() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              for log in "$evidence"/*.log; do
+                echo "== $(basename "$log")"
+                sed -E 's/\x1b\[[0-9;]*m//g' "$log" | grep -E '^error|^ +--> |^test .* FAILED$|panicked at|^failures:$' | cut -c1-200 | head -60 || true
+              done
+            fi
+          }
+          trap failure_headings EXIT
+          cargo test --locked -p horizon-client --lib --features "$HORIZON_FEATURES" >"$evidence/client-unit.log" 2>&1
           grep -Eq '^test mobs::gecko::.* \.\.\. ok$' "$evidence/client-unit.log"
           grep -Eq '^test mobs::mowzie_ai::.* \.\.\. ok$' "$evidence/client-unit.log"
           cargo test --locked -p horizon-port-pack --lib >"$evidence/porter-unit.log" 2>&1
           cargo test --locked -p horizon-mods --lib >"$evidence/mods-unit.log" 2>&1
-          cargo test --locked -p horizon-client --bin horizon-client gecko_effects \
+          cargo test --locked -p horizon-client --bin horizon-client --features "$HORIZON_FEATURES" gecko_effects \
             >"$evidence/gecko-control-unit.log" 2>&1
           grep -Eq '^test game::gecko_effects::.* \.\.\. ok$' "$evidence/gecko-control-unit.log"
-          cargo test --locked -p horizon-client --bin horizon-client a_survival_click_is_not_sent_as_a_creative_edit \
+          cargo test --locked -p horizon-client --bin horizon-client --features "$HORIZON_FEATURES" a_survival_click_is_not_sent_as_a_creative_edit \
             >"$evidence/creative-sync-unit.log" 2>&1
           grep -Eq '^test game::remote::.*a_survival_click_is_not_sent_as_a_creative_edit_over_a_slot_the_server_filled \.\.\. ok$' \
             "$evidence/creative-sync-unit.log"
-          cargo test --locked -p horizon-client --bin horizon-client aero_flight_tests \
+          cargo test --locked -p horizon-client --bin horizon-client --features "$HORIZON_FEATURES" aero_flight_tests \
             >"$evidence/aero-flight-unit.log" 2>&1
           grep -Eq '^test game::ship::aero_flight_tests::.* \.\.\. ok$' "$evidence/aero-flight-unit.log"
           grep -Eq '^test sublevel::encode::.* \.\.\. ok$' "$evidence/client-unit.log"
+          # The measuring tools: their tests ran in the lib run above; run them by name so a missing
+          # module is a failure and not a silent zero.
+          cargo test --locked -p horizon-client --lib --features "$HORIZON_FEATURES" state_digest \
+            >"$evidence/state-digest-unit.log" 2>&1
+          grep -Eq '^test state_digest::tests::.* \.\.\. ok$' "$evidence/state-digest-unit.log"
+          cargo test --locked -p horizon-client --lib --features "$HORIZON_FEATURES" memory_report \
+            >"$evidence/memory-report-unit.log" 2>&1
+          grep -Eq '^test memory_report::tests::.* \.\.\. ok$' "$evidence/memory-report-unit.log"
           # Stamped by the patch, not the commit, so a scenario-only candidate keeps the cached build.
           export HORIZON_VERSION="ci-${HORIZON_PATCH_SHA256:0:12}"
-          cargo build --locked --profile fast -p horizon-client --bin horizon-client --bin horizon-ctl \
+          cargo build --locked --profile fast --features "$HORIZON_FEATURES" -p horizon-client --bin horizon-client --bin horizon-ctl \
             -p horizon-prepare --bin horizon-prepare -p horizon-port-pack --bin horizon-port-pack \
             >"$evidence/build.log" 2>&1
+          # The command table and docs/horizon-ctl-commands.md must agree (the memory command is in both).
+          if ! cargo test --locked -p horizon-client --bin horizon-ctl --features "$HORIZON_FEATURES" \
+            >"$evidence/ctl-unit.log" 2>&1; then
+            echo "horizon-ctl reference differs from docs/horizon-ctl-commands.md (generated < > on disk):"
+            target/fast/horizon-ctl help --markdown | diff - docs/horizon-ctl-commands.md | cut -c1-240 | head -30 || true
+            exit 1
+          fi
+          grep -Eq '^test commands::tests::the_generated_reference_is_up_to_date \.\.\. ok$' "$evidence/ctl-unit.log"
           compiled="$(cat "$evidence"/*-unit.log "$evidence/build.log" | grep -c '^ *Compiling ' || true)"
           printf 'key=%s\ncache_hit=%s\ncompiling_lines=%s\n' "${{ steps.rust_key.outputs.key }}" \
             "${{ steps.rust_target.outputs.cache-hit == 'true' }}" "$compiled" >"$evidence/rust-target-cache.txt"
@@ -167,6 +197,74 @@ jobs:
           test -s "$evidence/full-0704-dedicated-report.json"
           grep -q ',client,' "$evidence/full-0704-dedicated-memory.csv"
           grep -q ',server,' "$evidence/full-0704-dedicated-memory.csv"
+      - name: Leg outcomes (check labels and log text withheld; only counts, error classes and scrubbed lines)
+        if: ${{ !cancelled() }}
+        run: |
+          evidence="$RUNNER_TEMP/out-plain"
+          /usr/bin/python3 -I -S -B - "$evidence" <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          evidence = Path(sys.argv[1])
+          scrub = lambda text: re.sub(r'[A-Za-z0-9_.-]+:[A-Za-z0-9_/.-]+', '<id>', text)[:160]
+          for mode in ('integrated', 'dedicated'):
+              path = evidence / f'full-0704-{mode}-report.json'
+              if not path.is_file():
+                  print(f'{mode}: no report')
+              else:
+                  checks = json.loads(path.read_text(encoding='utf-8')).get('checks', {})
+                  bad = [(i, row) for i, row in enumerate(checks.values()) if row.get('result') != 'passed']
+                  print(f'{mode}: {len(checks)} checks, {len(checks) - len(bad)} passed, {len(bad)} not passed')
+                  for i, row in bad:
+                      print(f"  check #{i}: {row.get('result')} {row.get('exception', '')} {scrub(str(row.get('message', '')))}")
+              log = evidence / ('full-0704-dedicated-server.log' if mode == 'dedicated' else 'full-0704-integrated.log')
+              if log.is_file() and mode == 'dedicated':
+                  lines = [scrub(l.strip()) for l in log.read_text(encoding='utf-8', errors='replace').splitlines()
+                           if re.search(r'panicked|unknown (argument|option)|unrecognized|Usage:|^error', l, re.I)]
+                  print(f'  server log: {log.stat().st_size} bytes; flagged lines: {len(lines)}')
+                  for line in lines[:6]:
+                      print('   ', line)
+          PY
+      - name: Memory snapshots (one line each; the reports stay in the encrypted evidence)
+        if: ${{ !cancelled() }}
+        run: |
+          evidence="$RUNNER_TEMP/out-plain"
+          /usr/bin/python3 -I -S -B - "$evidence" <<'PY'
+          import json, sys
+          from pathlib import Path
+          evidence = Path(sys.argv[1])
+          for name in ('integrated', 'integrated-end', 'joined', 'joined-end', 'dedicated', 'dedicated-end'):
+              path = evidence / f'memory-{name}.json'
+              if not path.is_file():
+                  print(f'memory {name}: no snapshot')
+                  continue
+              try:
+                  report = json.loads(path.read_text(encoding='utf-8'))
+                  process = report.get('process') or {}
+                  allocator = report.get('allocator') or {}
+                  print(f"memory {name}: mode={report.get('mode')} rss={process.get('resident_mb')} MB "
+                        f"heap={allocator.get('live_heap_mb')} MB peak_heap={allocator.get('peak_heap_mb')} MB "
+                        f"unattributed={report.get('unattributed_mb')} MB heap_unnamed={report.get('heap_unnamed_mb')} MB")
+              except (ValueError, AttributeError) as error:
+                  print(f'memory {name}: unreadable ({type(error).__name__})')
+          PY
+      - name: Compare the server's and the guest's state digest (informational, never fails)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          evidence="$RUNNER_TEMP/out-plain"
+          server="$evidence/state-digest-server.txt"
+          client="$evidence/state-digest-client.txt"
+          diff_tool="$GITHUB_WORKSPACE/horizon/tools/state_digest_mp_diff.py"
+          if [ -s "$server" ] && [ -s "$client" ]; then
+            status=0
+            /usr/bin/python3 -B "$diff_tool" "$server" "$client" >"$evidence/state-digest-diff.txt" 2>&1 || status=$?
+            echo "state digest: server $(wc -l <"$server") lines, guest $(wc -l <"$client") lines, diff exit $status," \
+              "$(grep -c '^DIVERGES' "$evidence/state-digest-diff.txt" || true) divergences"
+            tail -n 1 "$evidence/state-digest-diff.txt" | sed -E 's/[^0-9a-zA-Z .,;:=-]//g'
+          else
+            echo "state digest: no dump (server $(wc -c <"$server" 2>/dev/null || echo 0) bytes, guest $(wc -c <"$client" 2>/dev/null || echo 0) bytes)"
+          fi
+          gzip -f "$server" "$client" 2>/dev/null || true
       - name: Encrypt full 0704 gameplay proof and diagnostics
         if: ${{ always() }}
         run: |
