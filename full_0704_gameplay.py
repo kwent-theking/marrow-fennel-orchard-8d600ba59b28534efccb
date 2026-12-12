@@ -527,6 +527,8 @@ def integrated(ctl, wait, home, evidence, log, profile, results):
         ctl, wait, evidence, (100, mowzie.Y, 0)))
     results.check('dumped_mob_model', lambda: model_dump.scene(
         ctl, wait, evidence, (130, mowzie.Y, 0)))
+    results.check('real_dumped_mob_models', lambda: model_dump.real_scene(
+        ctl, wait, evidence, (190, mowzie.Y, 0)))
     native_aero.scene(ctl, wait, (160, 187, 0), evidence, check=results.check)
     memory_snapshot(ctl, evidence, 'integrated-end')
 
@@ -714,6 +716,8 @@ def dedicated(args, fixture, require_runner, profile):
                                 ctl, wait, args.evidence, (x + 60, mowzie.Y, z), console=console))
                             results.check('server_authoritative_dumped_mob_model', lambda: model_dump.scene(
                                 ctl, wait, args.evidence, (x + 90, mowzie.Y, z), console=console))
+                            results.check('server_authoritative_real_dumped_mob_models', lambda: model_dump.real_scene(
+                                ctl, wait, args.evidence, (x + 150, mowzie.Y, z), console=console))
                             native_aero.scene(ctl, wait, (x + 120, 187, z), args.evidence,
                                               console=console, check=results.check)
                             memory_snapshot(ctl, args.evidence, 'joined-end')

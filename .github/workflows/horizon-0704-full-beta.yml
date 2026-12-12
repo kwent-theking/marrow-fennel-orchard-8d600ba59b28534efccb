@@ -22,7 +22,7 @@ jobs:
   full-0704-gameplay:
     if: ${{ github.repository == 'kwent-theking/marrow-fennel-orchard-8d600ba59b28534efccb' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 80
+    timeout-minutes: 140
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,6 +48,11 @@ jobs:
         with:
           toolchain: ${{ env.RUSTC_PIN }}
       - uses: actions/setup-java@v4
+        id: java21
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '25'
@@ -56,7 +61,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get -o Acquire::Retries=3 install -y -qq libasound2-dev libudev-dev pkg-config \
             mesa-vulkan-drivers libvulkan1 xvfb xauth python3-pil libxkbcommon-x11-0 libx11-xcb1 \
-            libxcursor1 libxi6 libxrandr2
+            libxcursor1 libxi6 libxrandr2 libgl1 libgl1-mesa-dri libglx-mesa0 libxxf86vm1 libxrender1 libxtst6
       - uses: actions/cache@v4
         with:
           path: |
@@ -187,6 +192,45 @@ jobs:
           /usr/bin/python3 -B full_0704_prepare.py "$GITHUB_WORKSPACE/horizon" \
             "$RUNNER_TEMP/full-0704/prepared" "$evidence" >"$evidence/full-0704-prepare-driver.log" 2>&1
           test -s "$evidence/full-0704-roster.json"
+      - name: Plan the real NeoForge model dump (pinned public jars and their required libraries)
+        id: dump_plan
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/out-plain"
+          /usr/bin/python3 -B full_0704_model_dump.py plan "$GITHUB_WORKSPACE/horizon" \
+            "$RUNNER_TEMP/full-0704" "$evidence"
+      - name: Restore the real model dump built from these exact jars
+        id: dump_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/full-0704/real-model-dump
+          key: ${{ steps.dump_plan.outputs.key }}
+      - name: Run the NeoForge 1.21.1 client headless and dump the real entity models
+        if: ${{ steps.dump_cache.outputs.cache-hit != 'true' }}
+        timeout-minutes: 60
+        env:
+          JAVA21_HOME: ${{ steps.java21.outputs.path }}
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/out-plain"
+          xvfb-run -a -s '-screen 0 1280x720x24' /usr/bin/python3 -B full_0704_model_dump.py dump \
+            "$GITHUB_WORKSPACE/horizon" "$RUNNER_TEMP/full-0704" "$evidence"
+      - name: Save the real model dump after it was installed and checked
+        if: ${{ steps.dump_cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/full-0704/real-model-dump
+          key: ${{ steps.dump_plan.outputs.key }}
+      - name: Check the real model dump (cache hit or fresh)
+        id: dump_verify
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/out-plain"
+          echo "real model dump cache hit: ${{ steps.dump_cache.outputs.cache-hit == 'true' }}"
+          /usr/bin/python3 -B full_0704_model_dump.py verify "$GITHUB_WORKSPACE/horizon" \
+            "$RUNNER_TEMP/full-0704" "$evidence"
       - name: Exercise the 0704 profile in an integrated world
         timeout-minutes: 15
         run: |
@@ -196,12 +240,13 @@ jobs:
             "$evidence/full-0704-integrated-memory.csv" /usr/bin/python3 -B full_0704_gameplay.py \
             "$GITHUB_WORKSPACE/horizon" "$RUNNER_TEMP/full-0704/prepared" "$evidence" \
             >"$evidence/full-0704-integrated-driver.log" 2>&1
-          for output in full-0704-integrated-report.json full-0704-creative.png full-0704-world.png; do
+          for output in full-0704-integrated-report.json full-0704-creative.png full-0704-world.png \
+            full-0704-real-model-dump.png; do
             test -s "$evidence/$output"
           done
           grep -q ',client,' "$evidence/full-0704-integrated-memory.csv"
       - name: Join a dedicated Horizon server with the same 0704 profile
-        if: ${{ !cancelled() && steps.prepare_0704.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.prepare_0704.outcome == 'success' && steps.dump_verify.outcome == 'success' }}
         timeout-minutes: 15
         run: |
           set -euo pipefail
@@ -211,6 +256,7 @@ jobs:
             "$GITHUB_WORKSPACE/horizon" "$RUNNER_TEMP/full-0704/prepared" "$evidence" --mode dedicated \
             >"$evidence/full-0704-dedicated-driver.log" 2>&1
           test -s "$evidence/full-0704-dedicated-report.json"
+          test -s "$evidence/full-0704-dedicated-real-model-dump.png"
           grep -q ',client,' "$evidence/full-0704-dedicated-memory.csv"
           grep -q ',server,' "$evidence/full-0704-dedicated-memory.csv"
       - name: Leg outcomes (check labels and log text withheld; only counts, error classes and scrubbed lines)
