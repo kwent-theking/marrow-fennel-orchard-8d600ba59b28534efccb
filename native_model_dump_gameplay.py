@@ -83,7 +83,7 @@ def scene(ctl, wait, evidence, pos, *, console=None):
         return [row for row in ctl('entities', 32, entity)['entities'] if row.get('kind') == 'mob']
 
     report = {}
-    command('gamerule spawn_mobs false', 'time set 6000', f'gamemode creative {target}',
+    command('gamerule spawn_mobs false', 'time set 18000', f'gamemode creative {target}',
             f'fill {x - 6} {y - 1} {z - 6} {x + 12} {y - 1} {z + 8} minecraft:smooth_stone',
             f'tp {target} {x} {y} {z}')
     wait('model-dump-arena', lambda: ctl('status'),
@@ -101,6 +101,10 @@ def scene(ctl, wait, evidence, pos, *, console=None):
                 command(f'kill @e[type={entity}]')
             except ValueError:
                 pass
+        try:
+            command('time set 6000')
+        except ValueError:
+            pass
         (evidence / f'full-0704-{prefix}model-dump.json').write_text(
             json.dumps(report, indent=2) + '\n', encoding='utf-8')
     dumped, control = report[ENTITY], report[CONTROL]
